@@ -171,7 +171,7 @@ export default function App() {
     dailyStatsRef.current = dailyStats;
   }, [dailyStats]);
 
-  // Real-time listening duration tracker (increments while audio is playing, saves every 5s)
+  // Real-time listening duration tracker (tracks 1s accurately in ref, commits UI/storage every 5s)
   useEffect(() => {
     if (!isPlaying) {
       saveDailyStats(dailyStatsRef.current);
@@ -181,26 +181,70 @@ export default function App() {
     const timerId = window.setInterval(() => {
       ticks++;
       const today = getTodayDateKey();
-      setDailyStats((prev) => {
-        const isSameDay = prev.dateKey === today;
-        const updated: DailyListeningStats = {
-          dateKey: today,
-          listenedSecondsToday: (isSameDay ? prev.listenedSecondsToday : 0) + 1,
-          playsToday: isSameDay ? prev.playsToday : 0,
-          totalListenedSeconds: prev.totalListenedSeconds + 1,
-          playedTrackIdsToday: isSameDay ? prev.playedTrackIdsToday : [],
-        };
-        if (ticks % 5 === 0) {
-          saveDailyStats(updated);
-        }
-        return updated;
-      });
+      const prev = dailyStatsRef.current;
+      const isSameDay = prev.dateKey === today;
+      const updated: DailyListeningStats = {
+        dateKey: today,
+        listenedSecondsToday: (isSameDay ? prev.listenedSecondsToday : 0) + 1,
+        playsToday: isSameDay ? prev.playsToday : 0,
+        totalListenedSeconds: prev.totalListenedSeconds + 1,
+        playedTrackIdsToday: isSameDay ? prev.playedTrackIdsToday : [],
+      };
+      dailyStatsRef.current = updated;
+      if (ticks % 5 === 0) {
+        saveDailyStats(updated);
+        setDailyStats(updated);
+      }
     }, 1000);
     return () => {
       window.clearInterval(timerId);
       saveDailyStats(dailyStatsRef.current);
+      setDailyStats(dailyStatsRef.current);
     };
   }, [isPlaying]);
+
+  // Keep Screen Awake via Web Wake Lock API when enabled & playing
+  useEffect(() => {
+    if (!appSettings.keepScreenAwake || !isPlaying) return;
+    const navWake = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (!navWake.wakeLock) return;
+
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let cancelled = false;
+
+    const acquire = async () => {
+      try {
+        const lock = await navWake.wakeLock!.request('screen');
+        if (cancelled) {
+          void lock.release();
+        } else {
+          sentinel = lock;
+        }
+      } catch {
+        // Ignore if battery saver / browser blocks wake lock
+      }
+    };
+
+    void acquire();
+
+    const handleVis = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquire();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVis);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVis);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+        sentinel = null;
+      }
+    };
+  }, [appSettings.keepScreenAwake, isPlaying]);
 
   // Merge Real Tracks with Favorites, Play Stats, and Metadata Overrides
   const tracks = useMemo<Track[]>(() => {
@@ -867,7 +911,7 @@ export default function App() {
     savePlaylists(next);
   };
 
-  const handleExportBackup = () => {
+  const handleExportBackup = useCallback(() => {
     const json = exportFullBackupJson();
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -876,9 +920,9 @@ export default function App() {
     a.download = `void-music-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  };
+  }, []);
 
-  const handleImportBackup = (jsonText: string) => {
+  const handleImportBackup = useCallback((jsonText: string) => {
     if (importFullBackupJson(jsonText)) {
       setPlaylists(loadPlaylists());
       setFavorites(loadFavorites());
@@ -886,7 +930,42 @@ export default function App() {
       setCustomPresets(loadCustomPresets());
       setAppSettings(loadAppSettings());
     }
-  };
+  }, []);
+
+  const handleResetStats = useCallback(() => {
+    const emptyDaily: DailyListeningStats = {
+      dateKey: getTodayDateKey(),
+      listenedSecondsToday: 0,
+      playsToday: 0,
+      totalListenedSeconds: 0,
+      playedTrackIdsToday: [],
+    };
+    dailyStatsRef.current = emptyDaily;
+    setDailyStats(emptyDaily);
+    saveDailyStats(emptyDaily);
+    setPlayStats({});
+    savePlayStats({});
+  }, []);
+
+  const handleOpenEqualizer = useCallback(() => setEqualizerOpen(true), []);
+  const handleUpdateAppSettings = useCallback((patch: Partial<AppSettings>) => {
+    setAppSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const handlePlayTrackAction = useCallback((tr: Track) => {
+    void playTrack(tr);
+  }, [playTrack]);
+  const handleTogglePlayAction = useCallback(() => {
+    void handleTogglePlay();
+  }, [handleTogglePlay]);
+  const handleRescanAction = useCallback(() => {
+    void runAutomaticDeviceScan(true);
+  }, [runAutomaticDeviceScan]);
+  const handleScanFolderAction = useCallback(() => {
+    void handleScanFolderTrigger();
+  }, [handleScanFolderTrigger]);
+  const handleImportFilesAction = useCallback(() => {
+    filePickerRef.current?.click();
+  }, []);
 
   const getFrequencyData = useCallback(
     (out: Uint8Array<ArrayBuffer>) => engineRef.current?.getFrequencyData(out) ?? false,
@@ -911,9 +990,16 @@ export default function App() {
       }
     : undefined;
 
+  const miniProgressRatio = useMemo(() => {
+    const safeDur = Math.max(1, duration || currentTrack?.duration || 1);
+    return Math.min(1, Math.max(0, currentTime / safeDur));
+  }, [currentTime, duration, currentTrack?.duration]);
+
   return (
     <div
-      className="h-[100dvh] w-full max-w-[100vw] flex flex-col overflow-hidden"
+      className={`h-[100dvh] w-full max-w-[100vw] flex flex-col overflow-hidden ${
+        appSettings.smoothAnimations ? '' : 'void-no-motion'
+      }`}
       style={{
         backgroundColor: activeTheme.bg,
         color: activeTheme.text,
@@ -1026,14 +1112,14 @@ export default function App() {
             currentTrack={currentTrack}
             isPlaying={isPlaying}
             isScanning={isScanning}
-            onPlayTrack={(tr) => void playTrack(tr)}
-            onTogglePlay={() => void handleTogglePlay()}
+            onPlayTrack={handlePlayTrackAction}
+            onTogglePlay={handleTogglePlayAction}
             onOpenFullPlayer={() => {
               if (currentTrack) setFullPlayerOpen(true);
             }}
-            onAutoScan={() => void runAutomaticDeviceScan(true)}
-            onScanFolder={() => void handleScanFolderTrigger()}
-            onImportFiles={() => filePickerRef.current?.click()}
+            onAutoScan={handleRescanAction}
+            onScanFolder={handleScanFolderAction}
+            onImportFiles={handleImportFilesAction}
             onOpenPlaylist={(plId) => {
               setActivePlaylistId(plId);
               setActiveTab('playlists');
@@ -1058,6 +1144,7 @@ export default function App() {
             activeGroupFilter={libraryGroupFilter}
             sortBy={appSettings.librarySortBy}
             sortAsc={appSettings.librarySortAsc}
+            compact={appSettings.compactTrackList}
             onChangeSubTab={(tab, filter) => {
               setLibrarySubTab(tab);
               setLibraryGroupFilter(filter ?? null);
@@ -1069,7 +1156,7 @@ export default function App() {
                 librarySortAsc: prev.librarySortBy === sortBy ? !prev.librarySortAsc : true,
               }))
             }
-            onPlayTrack={(tr) => void playTrack(tr)}
+            onPlayTrack={handlePlayTrackAction}
             onToggleFavorite={handleToggleFavorite}
             onAddToQueue={(ids) => {
               lastSyncedQueueSigRef.current = '';
@@ -1078,9 +1165,9 @@ export default function App() {
             onAddToPlaylist={handleAddToPlaylist}
             onDeleteLocalTrack={(id) => void handleDeleteLocalTrack(id)}
             onUpdateTrackMeta={(id, patch) => void handleUpdateTrackMeta(id, patch)}
-            onScanFolder={() => void handleScanFolderTrigger()}
-            onImportFiles={() => filePickerRef.current?.click()}
-            onRescan={() => void runAutomaticDeviceScan(true)}
+            onScanFolder={handleScanFolderAction}
+            onImportFiles={handleImportFilesAction}
+            onRescan={handleRescanAction}
           />
         )}
 
@@ -1103,7 +1190,7 @@ export default function App() {
               setQueueIds(list.map((tr) => tr.id));
               void playTrack(list[0]);
             }}
-            onPlayTrack={(tr) => void playTrack(tr)}
+            onPlayTrack={handlePlayTrackAction}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
           />
@@ -1123,7 +1210,7 @@ export default function App() {
               setSearchHistory([]);
               saveSearchHistory([]);
             }}
-            onPlayTrack={(tr) => void playTrack(tr)}
+            onPlayTrack={handlePlayTrackAction}
             onOpenPlaylist={(plId) => {
               setActivePlaylistId(plId);
               setActiveTab('playlists');
@@ -1140,12 +1227,12 @@ export default function App() {
           <SettingsView
             tracks={tracks}
             appSettings={appSettings}
-            onUpdateAppSettings={(patch) =>
-              setAppSettings((prev) => ({ ...prev, ...patch }))
-            }
-            onOpenEqualizer={() => setEqualizerOpen(true)}
+            audioSettings={audioSettings}
+            onUpdateAppSettings={handleUpdateAppSettings}
+            onOpenEqualizer={handleOpenEqualizer}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
+            onResetStats={handleResetStats}
           />
         )}
       </main>
@@ -1159,6 +1246,18 @@ export default function App() {
             borderColor: 'var(--void-border)',
           }}
         >
+          {appSettings.showMiniPlayerProgress && (
+            <div dir="ltr" className="w-full h-[2.5px] bg-white/10 overflow-hidden">
+              <div
+                className="w-full h-full transition-transform duration-300 ease-linear"
+                style={{
+                  backgroundColor: activeTheme.accent,
+                  transform: `scaleX(${miniProgressRatio})`,
+                  transformOrigin: 'left center',
+                }}
+              />
+            </div>
+          )}
           <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
             <button
               type="button"
@@ -1211,7 +1310,7 @@ export default function App() {
                 type="button"
                 onClick={() => void handleTogglePlay()}
                 aria-label={isPlaying ? t.common.pause : t.common.play}
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-white"
+                className="void-press min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-white"
                 style={{ backgroundColor: activeTheme.accent }}
               >
                 {isPlaying ? (
@@ -1225,7 +1324,7 @@ export default function App() {
                 type="button"
                 onClick={handleNext}
                 aria-label="Next"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl"
+                className="void-press min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl"
                 style={{ color: activeTheme.text }}
               >
                 <SkipForward className="w-5 h-5" />
@@ -1253,7 +1352,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className="flex flex-col items-center justify-center min-h-[44px] transition-colors"
+                className="void-press flex flex-col items-center justify-center min-h-[44px]"
                 style={{ color: active ? activeTheme.accent : activeTheme.muted }}
               >
                 <Icon className="w-5 h-5" />

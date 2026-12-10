@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { Clock, Disc, FolderOpen, ListMusic, Play, Search, Trash2, User } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -16,7 +16,7 @@ interface SearchViewProps {
   onOpenLibraryGroup: (tab: LibrarySubTab, group: string) => void;
 }
 
-export const SearchView: React.FC<SearchViewProps> = ({
+export const SearchView: React.FC<SearchViewProps> = memo(({
   tracks,
   playlists,
   searchHistory,
@@ -74,7 +74,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
       results.playlists.length > 0);
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <div className="void-page-enter flex flex-col gap-6 pb-8">
       <h1 className="font-display text-2xl font-bold" style={{ color: activeTheme.text }}>
         {t.search.title}
       </h1>
@@ -156,7 +156,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     onSaveSearchTerm(query.trim());
                     onPlayTrack(tr);
                   }}
-                  className="flex items-center justify-between gap-3 rounded-2xl p-2.5 text-start"
+                  className="void-press flex items-center justify-between gap-3 rounded-2xl p-2.5 text-start"
                   style={{
                     backgroundColor: activeTheme.surface,
                     border: '1px solid var(--void-border)',
@@ -316,4 +316,4 @@ export const SearchView: React.FC<SearchViewProps> = ({
       )}
     </div>
   );
-};
+});

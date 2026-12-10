@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo, useMemo } from 'react';
 import {
   Clock,
   Disc3,
@@ -54,7 +54,7 @@ const TrackCard: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      className="group shrink-0 w-36 sm:w-40 text-start rounded-2xl p-2.5 transition-transform active:scale-[0.98]"
+      className="void-press group shrink-0 w-36 sm:w-40 text-start rounded-2xl p-2.5"
       style={{
         backgroundColor: activeTheme.surface,
         border: `1px solid ${isCurrent ? activeTheme.accent : 'var(--void-border)'}`,
@@ -94,7 +94,7 @@ const TrackCard: React.FC<{
   );
 };
 
-export const HomeView: React.FC<HomeViewProps> = ({
+export const HomeView: React.FC<HomeViewProps> = memo(({
   tracks,
   playlists,
   dailyStats,
@@ -129,51 +129,76 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return `${totalSecs} ${t.common.seconds}`;
   };
 
-  const recentlyPlayed = [...tracks]
-    .filter((tr) => tr.lastPlayedAt > 0)
-    .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
-    .slice(0, 8);
+  const recentlyPlayed = useMemo(
+    () =>
+      [...tracks]
+        .filter((tr) => tr.lastPlayedAt > 0)
+        .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
+        .slice(0, 8),
+    [tracks]
+  );
 
-  const recentlyAdded = [...tracks].sort((a, b) => b.addedAt - a.addedAt).slice(0, 8);
+  const recentlyAdded = useMemo(
+    () => [...tracks].sort((a, b) => b.addedAt - a.addedAt).slice(0, 8),
+    [tracks]
+  );
 
-  const topTenMostPlayed = [...tracks]
-    .filter((tr) => tr.playCount > 0)
-    .sort((a, b) => b.playCount - a.playCount)
-    .slice(0, 10);
+  const topTenMostPlayed = useMemo(
+    () =>
+      [...tracks]
+        .filter((tr) => tr.playCount > 0)
+        .sort((a, b) => b.playCount - a.playCount)
+        .slice(0, 10),
+    [tracks]
+  );
 
-  const favorites = tracks.filter((tr) => tr.isFavorite).slice(0, 8);
+  const favorites = useMemo(
+    () => tracks.filter((tr) => tr.isFavorite).slice(0, 8),
+    [tracks]
+  );
 
-  const preferredGenres = new Set([...favorites, ...topTenMostPlayed].map((tr) => tr.genre));
-  const recommended = tracks
-    .filter((tr) => preferredGenres.has(tr.genre) && tr.id !== currentTrack?.id)
-    .slice(0, 6);
+  const currentTrackId = currentTrack?.id;
+  const recommended = useMemo(() => {
+    const preferredGenres = new Set([...favorites, ...topTenMostPlayed].map((tr) => tr.genre));
+    return tracks
+      .filter((tr) => preferredGenres.has(tr.genre) && tr.id !== currentTrackId)
+      .slice(0, 6);
+  }, [tracks, favorites, topTenMostPlayed, currentTrackId]);
 
-  const albums = Array.from(
-    tracks.reduce((map, tr) => {
-      if (!map.has(tr.album)) {
-        map.set(tr.album, { name: tr.album, artist: tr.artist, cover: tr.coverUrl, count: 0 });
-      }
-      map.get(tr.album)!.count++;
-      return map;
-    }, new Map<string, { name: string; artist: string; cover: string; count: number }>())
-  )
-    .map(([, v]) => v)
-    .slice(0, 16);
+  const albums = useMemo(
+    () =>
+      Array.from(
+        tracks.reduce((map, tr) => {
+          if (!map.has(tr.album)) {
+            map.set(tr.album, { name: tr.album, artist: tr.artist, cover: tr.coverUrl, count: 0 });
+          }
+          map.get(tr.album)!.count++;
+          return map;
+        }, new Map<string, { name: string; artist: string; cover: string; count: number }>())
+      )
+        .map(([, v]) => v)
+        .slice(0, 16),
+    [tracks]
+  );
 
-  const artists = Array.from(
-    tracks.reduce((map, tr) => {
-      if (!map.has(tr.artist)) {
-        map.set(tr.artist, { name: tr.artist, cover: tr.coverUrl, count: 0 });
-      }
-      map.get(tr.artist)!.count++;
-      return map;
-    }, new Map<string, { name: string; cover: string; count: number }>())
-  )
-    .map(([, v]) => v)
-    .slice(0, 16);
+  const artists = useMemo(
+    () =>
+      Array.from(
+        tracks.reduce((map, tr) => {
+          if (!map.has(tr.artist)) {
+            map.set(tr.artist, { name: tr.artist, cover: tr.coverUrl, count: 0 });
+          }
+          map.get(tr.artist)!.count++;
+          return map;
+        }, new Map<string, { name: string; cover: string; count: number }>())
+      )
+        .map(([, v]) => v)
+        .slice(0, 16),
+    [tracks]
+  );
 
   return (
-    <div className="flex flex-col gap-6 pb-6">
+    <div className="void-page-enter flex flex-col gap-6 pb-6">
       {/* Clean Personalized Greeting (No manual scan button clutter) */}
       <div className="flex items-center justify-between gap-4">
         <div>
@@ -447,7 +472,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       key={tr.id}
                       type="button"
                       onClick={() => onPlayTrack(tr)}
-                      className="flex items-center gap-3 rounded-2xl p-2.5 text-start transition-colors active:scale-[0.99]"
+                      className="void-press flex items-center gap-3 rounded-2xl p-2.5 text-start"
                       style={{
                         backgroundColor: isActive
                           ? hexToRgba(activeTheme.accent, 0.14)
@@ -751,4 +776,4 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
     </div>
   );
-};
+});

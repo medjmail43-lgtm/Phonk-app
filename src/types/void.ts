@@ -149,6 +149,10 @@ export interface AppSettings {
   gaplessPlayback: boolean;
   librarySortBy: LibrarySortBy;
   librarySortAsc: boolean;
+  smoothAnimations: boolean;
+  showMiniPlayerProgress: boolean;
+  compactTrackList: boolean;
+  keepScreenAwake: boolean;
 }
 
 export interface LyricLine {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import { Check, Plus, RotateCcw, Sliders, Trash2, X } from 'lucide-react';
 import { BUILT_IN_EQ_PRESETS, DEFAULT_AUDIO_SETTINGS, EQ_BAND_LABELS } from '../data/presetsAndTracks';
 import { useI18n } from '../i18n/I18nContext';
@@ -17,7 +17,7 @@ interface EqualizerModalProps {
   onDeleteCustomPreset: (id: string) => void;
 }
 
-export const EqualizerModal: React.FC<EqualizerModalProps> = ({
+export const EqualizerModal: React.FC<EqualizerModalProps> = memo(({
   open,
   audioSettings,
   customPresets,
@@ -51,7 +51,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4">
       <div
-        className="void-v-scroll w-full max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 flex flex-col gap-5"
+        className="void-v-scroll void-modal-slide w-full max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 flex flex-col gap-5"
         style={{
           backgroundColor: activeTheme.surface,
           border: '1px solid var(--void-border)',
@@ -483,4 +483,4 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
       </div>
     </div>
   );
-};
+});

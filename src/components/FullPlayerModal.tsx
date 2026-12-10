@@ -160,7 +160,7 @@ export const FullPlayerModal: React.FC<FullPlayerModalProps> = ({
 
   return (
     <div
-      className="void-v-scroll fixed inset-0 z-50 flex flex-col overflow-y-auto overflow-x-hidden"
+      className="void-v-scroll void-modal-slide fixed inset-0 z-50 flex flex-col overflow-y-auto overflow-x-hidden"
       style={{ backgroundColor: activeTheme.bg }}
     >
       {/* Dynamic Artwork Blurred Ambient Backdrop */}
@@ -737,7 +737,7 @@ export const FullPlayerModal: React.FC<FullPlayerModalProps> = ({
         {/* Sleep Timer Picker Sheet */}
         {showSleepMenu && (
           <div
-            className="rounded-2xl p-3 flex flex-wrap items-center gap-2"
+            className="void-dialog-pop rounded-2xl p-3 flex flex-wrap items-center gap-2"
             style={{
               backgroundColor: activeTheme.surface2,
               border: '1px solid var(--void-border)',

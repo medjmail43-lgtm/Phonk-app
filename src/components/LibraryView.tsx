@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { memo, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
   Edit3,
@@ -35,6 +35,7 @@ interface LibraryViewProps {
   activeGroupFilter: string | null;
   sortBy: LibrarySortBy;
   sortAsc: boolean;
+  compact?: boolean;
   onChangeSubTab: (tab: LibrarySubTab, groupFilter?: string | null) => void;
   onChangeSort: (sortBy: LibrarySortBy) => void;
   onPlayTrack: (track: Track) => void;
@@ -51,7 +52,7 @@ interface LibraryViewProps {
   onRescan: () => void;
 }
 
-export const LibraryView: React.FC<LibraryViewProps> = ({
+export const LibraryView: React.FC<LibraryViewProps> = memo(({
   tracks,
   playlists,
   currentTrackId,
@@ -62,6 +63,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   activeGroupFilter,
   sortBy,
   sortAsc,
+  compact = false,
   onChangeSubTab,
   onChangeSort,
   onPlayTrack,
@@ -202,7 +204,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     ['albums', 'artists', 'genres', 'folders'].includes(subTab) && !activeGroupFilter;
 
   return (
-    <div className="flex flex-col gap-5 pb-8">
+    <div className="void-page-enter flex flex-col gap-5 pb-8">
       {/* Header & Single Auto-Refresh Trigger */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -523,7 +525,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             return (
               <div
                 key={tr.id}
-                className="track-row-perf relative flex items-center gap-3 rounded-2xl p-2.5 transition-colors"
+                className={`track-row-perf relative flex items-center gap-3 rounded-2xl transition-colors ${
+                  compact ? 'p-1.5' : 'p-2.5'
+                }`}
                 style={{
                   backgroundColor: isActive
                     ? hexToRgba(activeTheme.accent, 0.14)
@@ -545,9 +549,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => (selectMode ? toggleSelect(tr.id) : onPlayTrack(tr))}
-                  className="flex-1 flex items-center gap-3 min-w-0 text-start"
+                  className="void-press flex-1 flex items-center gap-3 min-w-0 text-start"
                 >
-                  <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0">
+                  <div
+                    className={`relative rounded-xl overflow-hidden shrink-0 ${
+                      compact ? 'w-10 h-10' : 'w-12 h-12'
+                    }`}
+                  >
                     <img
                       src={tr.coverUrl}
                       alt={tr.title}
@@ -615,7 +623,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       aria-hidden="true"
                     />
                     <div
-                      className="absolute end-3 top-14 z-30 w-52 rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5"
+                      className="void-dialog-pop absolute end-3 top-14 z-30 w-52 rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5"
                       style={{
                         backgroundColor: activeTheme.surface2,
                         border: '1px solid var(--void-border)',
@@ -706,7 +714,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {playlistPickerIds && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <div
-            className="w-full max-w-sm rounded-3xl p-5 flex flex-col gap-3"
+            className="void-dialog-pop w-full max-w-sm rounded-3xl p-5 flex flex-col gap-3"
             style={{
               backgroundColor: activeTheme.surface,
               border: '1px solid var(--void-border)',
@@ -755,7 +763,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {infoTrack && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <div
-            className="w-full max-w-md rounded-3xl p-5 flex flex-col gap-3"
+            className="void-dialog-pop w-full max-w-md rounded-3xl p-5 flex flex-col gap-3"
             style={{
               backgroundColor: activeTheme.surface,
               border: '1px solid var(--void-border)',
@@ -792,7 +800,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {editingTrack && (
         <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
           <div
-            className="w-full max-w-md rounded-3xl p-5 flex flex-col gap-3"
+            className="void-dialog-pop w-full max-w-md rounded-3xl p-5 flex flex-col gap-3"
             style={{
               backgroundColor: activeTheme.surface,
               border: '1px solid var(--void-border)',
@@ -871,4 +879,4 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
     </div>
   );
-};
+});

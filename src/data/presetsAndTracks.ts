@@ -194,4 +194,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   gaplessPlayback: true,
   librarySortBy: 'addedAt',
   librarySortAsc: false,
+  smoothAnimations: true,
+  showMiniPlayerProgress: true,
+  compactTrackList: false,
+  keepScreenAwake: false,
 };

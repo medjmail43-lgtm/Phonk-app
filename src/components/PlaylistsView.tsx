@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -38,7 +38,7 @@ interface PlaylistsViewProps {
   onImportBackup: (jsonText: string) => void;
 }
 
-export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
+export const PlaylistsView: React.FC<PlaylistsViewProps> = memo(({
   tracks,
   playlists,
   deletedPlaylists,
@@ -121,7 +121,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
     const title = activePlaylist ? activePlaylist.name : activeSmart!.name;
 
     return (
-      <div className="flex flex-col gap-5 pb-8">
+      <div className="void-page-enter flex flex-col gap-5 pb-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -238,7 +238,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <div className="void-page-enter flex flex-col gap-6 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-bold" style={{ color: activeTheme.text }}>
           {t.playlists.title}
@@ -318,7 +318,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
                 key={sp.id}
                 type="button"
                 onClick={() => onSelectPlaylist(sp.id)}
-                className="rounded-2xl p-4 text-start flex items-center gap-3.5 transition-transform active:scale-[0.98]"
+                className="void-press rounded-2xl p-4 text-start flex items-center gap-3.5"
                 style={{
                   backgroundColor: activeTheme.surface,
                   border: '1px solid var(--void-border)',
@@ -499,4 +499,4 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({
       )}
     </div>
   );
-};
+});

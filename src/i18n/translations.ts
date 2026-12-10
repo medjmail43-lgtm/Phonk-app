@@ -187,9 +187,8 @@ export interface Translations {
       appearance: string;
       audio: string;
       library: string;
-      playback: string;
       language: string;
-      build: string;
+      about: string;
     };
     themes: string;
     customAccent: string;
@@ -197,6 +196,10 @@ export interface Translations {
     amoledMode: string;
     gradientBg: string;
     dynamicArtwork: string;
+    smoothAnimations: string;
+    showMiniPlayerProgress: string;
+    compactTrackList: string;
+    keepScreenAwake: string;
     visualizerStyle: string;
     visualizerColor: string;
     visualizerSensitivity: string;
@@ -218,13 +221,15 @@ export interface Translations {
     totalTracks: string;
     localFiles: string;
     totalPlays: string;
+    backupTitle: string;
     exportBackup: string;
     importBackup: string;
+    resetStats: string;
+    statsResetDone: string;
     aboutTitle: string;
     aboutDesc: string;
-    apkTitle: string;
-    apkDesc: string;
-    apkSteps: string[];
+    privacyNote: string;
+    versionLabel: string;
   };
   common: {
     play: string;
@@ -410,11 +415,10 @@ const en: Translations = {
     title: 'Settings',
     categories: {
       appearance: 'Appearance',
-      audio: 'Audio & EQ',
-      library: 'Library',
-      playback: 'Playback',
+      audio: 'Audio & Playback',
+      library: 'Library & Data',
       language: 'Language',
-      build: 'APK & Backup',
+      about: 'About',
     },
     themes: 'Built-in & Custom Themes',
     customAccent: 'Custom Accent Color',
@@ -422,6 +426,10 @@ const en: Translations = {
     amoledMode: 'Pure AMOLED Black (#000000)',
     gradientBg: 'Ambient Gradient Lighting',
     dynamicArtwork: 'Dynamic Artwork Backdrop',
+    smoothAnimations: 'Smooth UI Animations',
+    showMiniPlayerProgress: 'Mini-Player Progress Bar',
+    compactTrackList: 'Compact Song Rows',
+    keepScreenAwake: 'Keep Screen Awake While Playing',
     visualizerStyle: 'Visualizer Style',
     visualizerColor: 'Visualizer Color',
     visualizerSensitivity: 'Sensitivity',
@@ -443,17 +451,15 @@ const en: Translations = {
     totalTracks: 'Total Tracks',
     localFiles: 'Device Files',
     totalPlays: 'Total Plays',
-    exportBackup: 'Export Playlists & Settings JSON',
+    backupTitle: 'Playlists & Settings Backup',
+    exportBackup: 'Export Backup JSON',
     importBackup: 'Restore Backup JSON',
+    resetStats: 'Reset Listening Stats',
+    statsResetDone: 'Listening stats reset',
     aboutTitle: 'VOID MUSIC',
-    aboutDesc: 'Offline Phonk & Hi-Res Music Player built with Capacitor for Android APK & PWA.',
-    apkTitle: 'GitHub Actions APK Build',
-    apkDesc: 'Push this repository to GitHub and run "Build Android APK" in Actions to download VOID_MUSIC.apk.',
-    apkSteps: [
-      'Push the repository to GitHub.',
-      'Open Actions > Build Android APK > Run workflow.',
-      'Download void-music-android-apk or grab VOID_MUSIC.apk from Releases.',
-    ],
+    aboutDesc: 'High-precision offline Phonk & Hi-Res local audio player crafted for pure Android performance.',
+    privacyNote: '100% Offline · All music, playlists, and stats stay privately on your device.',
+    versionLabel: 'Version 1.0.0',
   },
   common: {
     play: 'Play',
@@ -638,12 +644,11 @@ const ar: Translations = {
   settings: {
     title: 'الإعدادات',
     categories: {
-      appearance: 'المظهر',
-      audio: 'الصوت والمعادل',
-      library: 'المكتبة',
-      playback: 'التشغيل',
+      appearance: 'المظهر والحركة',
+      audio: 'الصوت والتشغيل',
+      library: 'المكتبة والبيانات',
       language: 'اللغة',
-      build: 'APK والنسخ',
+      about: 'حول التطبيق',
     },
     themes: 'الثيمات المدمجة والمخصصة',
     customAccent: 'لون التمييز المخصص',
@@ -651,6 +656,10 @@ const ar: Translations = {
     amoledMode: 'وضع AMOLED الأسود الخالص (#000000)',
     gradientBg: 'تدرجات إضاءة نيون خفيفة',
     dynamicArtwork: 'خلفية ديناميكية من غلاف الألبوم',
+    smoothAnimations: 'أنميشن وتنقلات سلسة',
+    showMiniPlayerProgress: 'شريط التقدم في المشغل المصغر',
+    compactTrackList: 'عرض مضغوط لقائمة الأغاني',
+    keepScreenAwake: 'إبقاء الشاشة مضاءة أثناء التشغيل',
     visualizerStyle: 'نمط المرقاب البصري',
     visualizerColor: 'لون المرقاب',
     visualizerSensitivity: 'الحساسية',
@@ -660,7 +669,7 @@ const ar: Translations = {
     themeNamePlaceholder: 'اسم الثيم...',
     restoreDefaults: 'استعادة الثيمات الافتراضية',
     playerLayout: 'شكل المشغل الافتراضي',
-    autoScan: 'فحص المكتبة تلقائياً عند الفتح',
+    autoScan: 'فحص المكتبة تلقائياً عند التثبيت',
     minDuration: 'استبعاد المقاطع القصيرة أقل من (ثانية)',
     excludedFolders: 'المجلدات المستبعدة',
     addExcludedFolder: 'اسم المجلد للاستبعاد...',
@@ -672,17 +681,15 @@ const ar: Translations = {
     totalTracks: 'إجمالي المقاطع',
     localFiles: 'ملفات الجهاز',
     totalPlays: 'مرات التشغيل',
-    exportBackup: 'تصدير القوائم والإعدادات JSON',
+    backupTitle: 'النسخ الاحتياطي للقوائم والإعدادات',
+    exportBackup: 'تصدير نسخة احتياطية JSON',
     importBackup: 'استعادة نسخة احتياطية JSON',
+    resetStats: 'تصفير إحصائيات الاستماع',
+    statsResetDone: 'تم تصفير الإحصائيات',
     aboutTitle: 'VOID MUSIC',
-    aboutDesc: 'مشغل موسيقى فونك أوفلاين متكامل ومبني عبر Capacitor لـ Android APK و PWA.',
-    apkTitle: 'بناء APK عبر GitHub Actions',
-    apkDesc: 'ارفع المشروع إلى GitHub وشغّل Build Android APK من تبويب Actions لتحميل ملف VOID_MUSIC.apk مباشرة.',
-    apkSteps: [
-      'ارفع ملفات المشروع إلى مستودع GitHub الخاص بك.',
-      'افتح تبويب Actions > Build Android APK > Run workflow.',
-      'حمّل VOID_MUSIC.apk من Artifacts أو من قسم Releases.',
-    ],
+    aboutDesc: 'مشغل موسيقى أوفلاين متطور بدعم الفونك ومعالج الصوت الاحترافي وتخصيص المظهر الكامل.',
+    privacyNote: 'يعمل بدون إنترنت 100% · جميع أغانيك وقوائمك وإحصائياتك محفوظة بخصوصية على جهازك فقط.',
+    versionLabel: 'الإصدار 1.0.0',
   },
   common: {
     play: 'تشغيل',
@@ -775,12 +782,15 @@ const pt: Translations = {
     title: 'Configurações',
     categories: {
       appearance: 'Aparência',
-      audio: 'Áudio & EQ',
-      library: 'Biblioteca',
-      playback: 'Reprodução',
+      audio: 'Áudio & Reprodução',
+      library: 'Biblioteca & Dados',
       language: 'Idioma',
-      build: 'APK & Backup',
+      about: 'Sobre',
     },
+    smoothAnimations: 'Animações Suaves',
+    showMiniPlayerProgress: 'Barra de Progresso no Mini-Player',
+    compactTrackList: 'Lista Compacta',
+    keepScreenAwake: 'Manter Tela Ativa ao Tocar',
     selectLanguage: 'Idioma do Aplicativo',
   },
   common: {
@@ -861,12 +871,15 @@ const es: Translations = {
     title: 'Configuración',
     categories: {
       appearance: 'Apariencia',
-      audio: 'Audio & EQ',
-      library: 'Biblioteca',
-      playback: 'Reproducción',
+      audio: 'Audio & Reproducción',
+      library: 'Biblioteca & Datos',
       language: 'Idioma',
-      build: 'APK & Copia',
+      about: 'Acerca de',
     },
+    smoothAnimations: 'Animaciones Fluidas',
+    showMiniPlayerProgress: 'Progreso en Mini-Reproductor',
+    compactTrackList: 'Lista Compacta',
+    keepScreenAwake: 'Mantener Pantalla Encendida',
     selectLanguage: 'Idioma de la Aplicación',
   },
   common: {
@@ -954,12 +967,15 @@ const ru: Translations = {
     title: 'Настройки',
     categories: {
       appearance: 'Оформление',
-      audio: 'Звук и EQ',
-      library: 'Медиатека',
-      playback: 'Плеер',
+      audio: 'Звук и Плеер',
+      library: 'Медиатека и Данные',
       language: 'Язык',
-      build: 'APK и Бэкап',
+      about: 'О приложении',
     },
+    smoothAnimations: 'Плавные анимации',
+    showMiniPlayerProgress: 'Прогресс в мини-плеере',
+    compactTrackList: 'Компактный список треков',
+    keepScreenAwake: 'Не выключать экран при игре',
     selectLanguage: 'Язык приложения',
   },
   common: {
@@ -1040,12 +1056,15 @@ const fr: Translations = {
     title: 'Paramètres',
     categories: {
       appearance: 'Apparence',
-      audio: 'Audio & EQ',
-      library: 'Bibliothèque',
-      playback: 'Lecture',
+      audio: 'Audio & Lecture',
+      library: 'Bibliothèque & Données',
       language: 'Langue',
-      build: 'APK & Sauvegarde',
+      about: 'À propos',
     },
+    smoothAnimations: 'Animations Fluides',
+    showMiniPlayerProgress: 'Progression Mini-Lecteur',
+    compactTrackList: 'Liste Compacte',
+    keepScreenAwake: 'Garder l’écran allumé',
     selectLanguage: 'Langue de l’application',
   },
   common: {
