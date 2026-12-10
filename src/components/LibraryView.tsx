@@ -21,6 +21,7 @@ import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import { hexToRgba } from '../theme/themes';
 import { LibrarySortBy, LibrarySubTab, Playlist, Track } from '../types/void';
+import { isNativeAndroid } from '../utils/androidScanner';
 import { formatTime } from '../utils/formatters';
 
 interface LibraryViewProps {
@@ -202,7 +203,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   return (
     <div className="flex flex-col gap-5 pb-8">
-      {/* Header & Scanner Actions */}
+      {/* Header & Single Auto-Refresh Trigger */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold" style={{ color: activeTheme.text }}>
@@ -218,6 +219,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             type="button"
             onClick={onRescan}
             disabled={isScanning}
+            aria-label={t.library.rescan}
             className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors"
             style={{
               backgroundColor: activeTheme.surface,
@@ -225,33 +227,37 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               border: '1px solid var(--void-border)',
             }}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} style={{ color: activeTheme.accent }} />
             <span>{t.library.rescan}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onScanFolder}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors"
-            style={{
-              backgroundColor: activeTheme.surface,
-              color: activeTheme.text,
-              border: '1px solid var(--void-border)',
-            }}
-          >
-            <FolderSearch className="w-3.5 h-3.5" style={{ color: activeTheme.accent }} />
-            <span>{t.library.scanFolder}</span>
-          </button>
+          {!isNativeAndroid() && (
+            <>
+              <button
+                type="button"
+                onClick={onScanFolder}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors"
+                style={{
+                  backgroundColor: activeTheme.surface,
+                  color: activeTheme.text,
+                  border: '1px solid var(--void-border)',
+                }}
+              >
+                <FolderSearch className="w-3.5 h-3.5" style={{ color: activeTheme.accent }} />
+                <span>{t.library.scanFolder}</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={onImportFiles}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white"
-            style={{ backgroundColor: activeTheme.accent }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{t.library.addAudioFiles}</span>
-          </button>
+              <button
+                type="button"
+                onClick={onImportFiles}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white"
+                style={{ backgroundColor: activeTheme.accent }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t.library.addAudioFiles}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -602,13 +608,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
                 {/* Row Context Menu */}
                 {menuOpen && (
-                  <div
-                    className="absolute end-3 top-14 z-30 w-52 rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5"
-                    style={{
-                      backgroundColor: activeTheme.surface2,
-                      border: '1px solid var(--void-border)',
-                    }}
-                  >
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setMenuTrackId(null)}
+                      aria-hidden="true"
+                    />
+                    <div
+                      className="absolute end-3 top-14 z-30 w-52 rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5"
+                      style={{
+                        backgroundColor: activeTheme.surface2,
+                        border: '1px solid var(--void-border)',
+                      }}
+                    >
                     <button
                       type="button"
                       onClick={() => {
@@ -667,7 +679,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                         <span>{t.library.deleteFromLibrary}</span>
                       </button>
                     )}
-                  </div>
+                    </div>
+                  </>
                 )}
               </div>
             );

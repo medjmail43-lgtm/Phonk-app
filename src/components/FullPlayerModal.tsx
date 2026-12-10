@@ -160,7 +160,7 @@ export const FullPlayerModal: React.FC<FullPlayerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col overflow-y-auto"
+      className="void-v-scroll fixed inset-0 z-50 flex flex-col overflow-y-auto overflow-x-hidden"
       style={{ backgroundColor: activeTheme.bg }}
     >
       {/* Dynamic Artwork Blurred Ambient Backdrop */}
@@ -238,7 +238,7 @@ export const FullPlayerModal: React.FC<FullPlayerModalProps> = ({
         )}
 
         {/* Layout Selector & Mode Switcher */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar void-h-scroll">
           <div className="flex items-center gap-1.5">
             {layouts.map((l) => {
               const active = layout === l.id;

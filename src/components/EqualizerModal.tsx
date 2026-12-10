@@ -51,7 +51,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4">
       <div
-        className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 flex flex-col gap-5"
+        className="void-v-scroll w-full max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 flex flex-col gap-5"
         style={{
           backgroundColor: activeTheme.surface,
           border: '1px solid var(--void-border)',
@@ -110,7 +110,7 @@ export const EqualizerModal: React.FC<EqualizerModalProps> = ({
           <span className="text-xs font-semibold" style={{ color: activeTheme.muted }}>
             {t.eq.presets}
           </span>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div className="flex gap-2 overflow-x-auto no-scrollbar void-h-scroll pb-1">
             {allPresets.map((preset) => {
               const active = audioSettings.activePresetId === preset.id;
               return (

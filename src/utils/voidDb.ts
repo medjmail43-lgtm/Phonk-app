@@ -6,6 +6,7 @@ import {
 import {
   AppSettings,
   AudioSettingsState,
+  DailyListeningStats,
   EqualizerPreset,
   Playlist,
   Track,
@@ -28,6 +29,7 @@ const KEYS = {
   playStats: 'void_play_stats_v2',
   lastTrackId: 'void_last_track_v2',
   cachedNativeTracks: 'void_cached_native_tracks_v1',
+  dailyListeningStats: 'void_daily_listening_stats_v1',
 };
 
 export interface StoredLocalTrackRecord {
@@ -434,6 +436,42 @@ export const loadCachedNativeTracks = (): Track[] =>
   readJson<Track[]>(KEYS.cachedNativeTracks, []);
 export const saveCachedNativeTracks = (tracks: Track[]) =>
   writeJson(KEYS.cachedNativeTracks, tracks);
+
+export function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export const loadDailyStats = (): DailyListeningStats => {
+  const today = getTodayDateKey();
+  const saved = readJson<Partial<DailyListeningStats>>(KEYS.dailyListeningStats, {});
+  const totalSec = typeof saved.totalListenedSeconds === 'number' ? saved.totalListenedSeconds : 0;
+  if (saved.dateKey === today) {
+    return {
+      dateKey: today,
+      listenedSecondsToday:
+        typeof saved.listenedSecondsToday === 'number' ? saved.listenedSecondsToday : 0,
+      playsToday: typeof saved.playsToday === 'number' ? saved.playsToday : 0,
+      totalListenedSeconds: totalSec,
+      playedTrackIdsToday: Array.isArray(saved.playedTrackIdsToday)
+        ? saved.playedTrackIdsToday
+        : [],
+    };
+  }
+  return {
+    dateKey: today,
+    listenedSecondsToday: 0,
+    playsToday: 0,
+    totalListenedSeconds: totalSec,
+    playedTrackIdsToday: [],
+  };
+};
+
+export const saveDailyStats = (stats: DailyListeningStats) =>
+  writeJson(KEYS.dailyListeningStats, stats);
 
 export function exportFullBackupJson(): string {
   return JSON.stringify(

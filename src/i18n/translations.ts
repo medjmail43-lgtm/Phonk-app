@@ -45,6 +45,14 @@ export interface Translations {
     songsCount: string;
     playsCount: string;
     noHistory: string;
+    listeningToday: string;
+    songsHeardToday: string;
+    totalListening: string;
+    topTenTitle: string;
+    topTenEmpty: string;
+    hoursShort: string;
+    minutesShort: string;
+    uniqueSongs: string;
   };
   library: {
     title: string;
@@ -262,6 +270,14 @@ const en: Translations = {
     songsCount: 'tracks',
     playsCount: 'plays',
     noHistory: 'Play any track to build your listening history.',
+    listeningToday: 'Listened Today',
+    songsHeardToday: 'Songs Today',
+    totalListening: 'Total Time',
+    topTenTitle: 'Top 10 Most Played',
+    topTenEmpty: 'Play your songs to populate your personal Top 10 chart.',
+    hoursShort: 'h',
+    minutesShort: 'm',
+    uniqueSongs: 'unique',
   },
   library: {
     title: 'Music Library',
@@ -483,6 +499,14 @@ const ar: Translations = {
     songsCount: 'مقطع',
     playsCount: 'تشغيل',
     noHistory: 'شغّل أي مقطع لتظهر توصياتك وسجل الاستماع هنا.',
+    listeningToday: 'مدة الاستماع اليوم',
+    songsHeardToday: 'الأغاني المسموعة اليوم',
+    totalListening: 'إجمالي الاستماع',
+    topTenTitle: 'أكثر 10 أغاني استماعاً',
+    topTenEmpty: 'ابدأ بسماع أغانيك لتظهر هنا قائمة أكثر 10 مقاطع تستمع إليها.',
+    hoursShort: 'س',
+    minutesShort: 'د',
+    uniqueSongs: 'فريدة',
   },
   library: {
     title: 'مكتبة الموسيقى',
@@ -704,6 +728,14 @@ const pt: Translations = {
     recommended: 'Recomendados para Você',
     songsCount: 'faixas',
     playsCount: 'reproduções',
+    listeningToday: 'Tempo Hoje',
+    songsHeardToday: 'Músicas Hoje',
+    totalListening: 'Tempo Total',
+    topTenTitle: 'Top 10 Mais Tocadas',
+    topTenEmpty: 'Ouça suas músicas para montar seu Top 10.',
+    hoursShort: 'h',
+    minutesShort: 'm',
+    uniqueSongs: 'únicas',
   },
   library: {
     ...en.library,
@@ -792,6 +824,14 @@ const es: Translations = {
     recommended: 'Recomendado para Ti',
     songsCount: 'pistas',
     playsCount: 'reproducciones',
+    listeningToday: 'Tiempo Hoy',
+    songsHeardToday: 'Canciones Hoy',
+    totalListening: 'Tiempo Total',
+    topTenTitle: 'Top 10 Más Escuchadas',
+    topTenEmpty: 'Escucha tus pistas para ver tu Top 10 personal.',
+    hoursShort: 'h',
+    minutesShort: 'm',
+    uniqueSongs: 'únicas',
   },
   library: {
     ...en.library,
@@ -870,6 +910,14 @@ const ru: Translations = {
     recommended: 'Рекомендации',
     songsCount: 'треков',
     playsCount: 'прослушиваний',
+    listeningToday: 'Сегодня',
+    songsHeardToday: 'Треков сегодня',
+    totalListening: 'Всего времени',
+    topTenTitle: 'Топ-10 треков',
+    topTenEmpty: 'Слушайте музыку, чтобы составить личный Топ-10.',
+    hoursShort: 'ч',
+    minutesShort: 'м',
+    uniqueSongs: 'уник.',
   },
   library: {
     ...en.library,
@@ -955,6 +1003,14 @@ const fr: Translations = {
     recommended: 'Recommandés pour Vous',
     songsCount: 'titres',
     playsCount: 'écoutes',
+    listeningToday: 'Écoute Aujourd’hui',
+    songsHeardToday: 'Titres Aujourd’hui',
+    totalListening: 'Temps Total',
+    topTenTitle: 'Top 10 Plus Écoutés',
+    topTenEmpty: 'Écoutez vos morceaux pour voir votre Top 10.',
+    hoursShort: 'h',
+    minutesShort: 'm',
+    uniqueSongs: 'uniques',
   },
   library: {
     ...en.library,

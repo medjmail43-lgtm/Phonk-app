@@ -35,6 +35,21 @@ jobs:
       - name: Install project dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Generate Phonk Void PNG icons from SVG
+        run: |
+          npm install --no-save --legacy-peer-deps sharp
+          node -e '
+            const sharp = require("sharp");
+            const fs = require("fs");
+            const svg = fs.readFileSync("public/icon.svg");
+            (async () => {
+              await sharp(svg).resize(192, 192).png().toFile("public/pwa-192x192.png");
+              await sharp(svg).resize(512, 512).png().toFile("public/pwa-512x512.png");
+              await sharp(svg).resize(512, 512).png().toFile("public/pwa-maskable-512x512.png");
+              await sharp(svg).resize(180, 180).png().toFile("public/apple-touch-icon.png");
+            })();
+          '
+
       - name: Run TypeScript check
         run: npm run lint
 
@@ -50,6 +65,31 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Apply custom Phonk Void launcher icons to Android mipmaps
+        run: |
+          node -e '
+            const sharp = require("sharp");
+            const fs = require("fs");
+            const svg = fs.readFileSync("public/icon.svg");
+            const sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192
+            };
+            (async () => {
+              for (const [dir, sz] of Object.entries(sizes)) {
+                const base = `android/app/src/main/res/${dir}`;
+                if (fs.existsSync(base)) {
+                  await sharp(svg).resize(sz, sz).png().toFile(`${base}/ic_launcher.png`);
+                  await sharp(svg).resize(sz, sz).png().toFile(`${base}/ic_launcher_round.png`);
+                  await sharp(svg).resize(Math.round(sz * 2.25), Math.round(sz * 2.25)).png().toFile(`${base}/ic_launcher_foreground.png`);
+                }
+              }
+            })();
+          '
 
       - name: Inject native Android MediaStore scanner, Playback Service & MainActivity
         run: |

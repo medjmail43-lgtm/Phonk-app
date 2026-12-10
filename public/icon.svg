@@ -1,8 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#050505"/>
-  <circle cx="256" cy="256" r="176" fill="#121212" stroke="#A855F7" stroke-width="6" stroke-opacity="0.7"/>
-  <circle cx="256" cy="256" r="136" stroke="#27272A" stroke-width="3"/>
-  <circle cx="256" cy="256" r="96" stroke="#27272A" stroke-width="3"/>
-  <path d="M188 188 L256 340 L324 188" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="256" cy="180" r="14" fill="#A855F7"/>
+  <defs>
+    <radialGradient id="voidAura" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#FF3155" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#050505" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bladeGrad" x1="120" y1="96" x2="392" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="52%" stop-color="#C084FC"/>
+      <stop offset="100%" stop-color="#FF3155"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="80" y1="80" x2="432" y2="432" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#FF3155"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#050505"/>
+  <rect width="512" height="512" rx="116" fill="url(#voidAura)"/>
+  <!-- Fractured Phonk Eclipse Rings -->
+  <path d="M98 206 A168 168 0 0 1 414 206" stroke="url(#ringGrad)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M414 306 A168 168 0 0 1 98 306" stroke="url(#ringGrad)" stroke-width="10" stroke-linecap="round" stroke-opacity="0.72"/>
+  <circle cx="256" cy="256" r="136" stroke="#27272A" stroke-width="4" stroke-dasharray="18 12"/>
+  <!-- Sharp Horned V-Void Fangs -->
+  <path d="M138 144 L256 392 L374 144 L318 180 L256 306 L194 180 Z" fill="url(#bladeGrad)"/>
+  <!-- Side Sonic Blade Bars -->
+  <path d="M84 232 L124 256 L84 280 Z" fill="#FF3155"/>
+  <path d="M428 232 L388 256 L428 280 Z" fill="#A855F7"/>
+  <!-- Piercing Void Eye Core -->
+  <path d="M202 186 Q256 142 310 186 Q256 226 202 186 Z" fill="#050505" stroke="#FF3155" stroke-width="5"/>
+  <polygon points="256,164 268,186 256,208 244,186" fill="#FF3155"/>
+  <circle cx="256" cy="186" r="5" fill="#FFFFFF"/>
 </svg>

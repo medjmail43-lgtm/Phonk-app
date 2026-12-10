@@ -25,7 +25,7 @@
     padding: 0;
     overflow-x: hidden;
     overscroll-behavior: none;
-    touch-action: pan-y;
+    touch-action: manipulation;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
@@ -38,11 +38,21 @@
     user-select: text;
   }
 
+  input[type="range"] {
+    touch-action: none;
+  }
+
   body {
     font-family: "Readex Pro", "Outfit", system-ui, -apple-system, sans-serif;
     background-color: var(--void-bg);
     color: var(--void-text);
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .void-v-scroll {
+    touch-action: pan-y;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .void-h-scroll {
@@ -52,8 +62,7 @@
   }
 
   .track-row-perf {
-    content-visibility: auto;
-    contain-intrinsic-size: 68px;
+    contain: layout style;
   }
 
   .font-display {

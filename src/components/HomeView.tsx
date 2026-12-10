@@ -1,26 +1,32 @@
 import React from 'react';
 import {
+  Clock,
   Disc3,
+  Flame,
   FolderSearch,
+  Headphones,
   Heart,
   ListMusic,
-  Music,
   Pause,
   Play,
   Plus,
   RefreshCw,
   Sparkles,
+  Trophy,
   User,
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { useTheme } from '../theme/ThemeContext';
 import { hexToRgba } from '../theme/themes';
-import { Playlist, Track } from '../types/void';
+import { DailyListeningStats, Playlist, Track } from '../types/void';
+import { isNativeAndroid } from '../utils/androidScanner';
 import { formatTime, getGreetingKey } from '../utils/formatters';
+import { VoidLogo } from './VoidLogo';
 
 interface HomeViewProps {
   tracks: Track[];
   playlists: Playlist[];
+  dailyStats: DailyListeningStats;
   currentTrack: Track | null;
   isPlaying: boolean;
   isScanning: boolean;
@@ -91,6 +97,7 @@ const TrackCard: React.FC<{
 export const HomeView: React.FC<HomeViewProps> = ({
   tracks,
   playlists,
+  dailyStats,
   currentTrack,
   isPlaying,
   isScanning,
@@ -107,6 +114,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const { activeTheme } = useTheme();
 
   const greeting = t.greetings[getGreetingKey()];
+  const nativeAndroid = isNativeAndroid();
+
+  const formatListeningDuration = (totalSecs: number) => {
+    const mins = Math.floor(totalSecs / 60);
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    if (hrs > 0) {
+      return `${hrs}${t.home.hoursShort} ${remMins}${t.home.minutesShort}`;
+    }
+    if (mins > 0) {
+      return `${mins} ${t.home.minutesShort}`;
+    }
+    return `${totalSecs} ${t.common.seconds}`;
+  };
 
   const recentlyPlayed = [...tracks]
     .filter((tr) => tr.lastPlayedAt > 0)
@@ -115,14 +136,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const recentlyAdded = [...tracks].sort((a, b) => b.addedAt - a.addedAt).slice(0, 8);
 
-  const mostPlayed = [...tracks]
+  const topTenMostPlayed = [...tracks]
     .filter((tr) => tr.playCount > 0)
     .sort((a, b) => b.playCount - a.playCount)
-    .slice(0, 8);
+    .slice(0, 10);
 
   const favorites = tracks.filter((tr) => tr.isFavorite).slice(0, 8);
 
-  const preferredGenres = new Set([...favorites, ...mostPlayed].map((tr) => tr.genre));
+  const preferredGenres = new Set([...favorites, ...topTenMostPlayed].map((tr) => tr.genre));
   const recommended = tracks
     .filter((tr) => preferredGenres.has(tr.genre) && tr.id !== currentTrack?.id)
     .slice(0, 6);
@@ -152,9 +173,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     .slice(0, 16);
 
   return (
-    <div className="flex flex-col gap-7 pb-6">
-      {/* Greeting & Quick Scan Row */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col gap-6 pb-6">
+      {/* Clean Personalized Greeting (No manual scan button clutter) */}
+      <div className="flex items-center justify-between gap-4">
         <div>
           <h1
             className="font-display text-2xl sm:text-3xl font-bold tracking-tight"
@@ -166,48 +187,78 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {t.home.subtitle}
           </p>
         </div>
-
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onAutoScan}
-            disabled={isScanning}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
-            style={{
-              backgroundColor: activeTheme.surface2,
-              color: activeTheme.text,
-              border: '1px solid var(--void-border)',
-            }}
-          >
-            <RefreshCw className={`w-4 h-4 ${isScanning ? 'animate-spin' : ''}`} style={{ color: activeTheme.accent }} />
-            <span>{t.library.rescan}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onScanFolder}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
-            style={{
-              backgroundColor: activeTheme.surface2,
-              color: activeTheme.text,
-              border: '1px solid var(--void-border)',
-            }}
-          >
-            <FolderSearch className="w-4 h-4" style={{ color: activeTheme.accent }} />
-            <span>{t.home.scanDevice}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onImportFiles}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 whitespace-nowrap"
-            style={{ backgroundColor: activeTheme.accent }}
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t.home.importFiles}</span>
-          </button>
-        </div>
       </div>
+
+      {/* Daily Listening Stats Tiles (Time Today, Songs Heard Today, Total Time) */}
+      <section className="grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div
+          className="rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between gap-2"
+          style={{
+            backgroundColor: activeTheme.surface,
+            border: '1px solid var(--void-border)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-medium truncate" style={{ color: activeTheme.muted }}>
+              {t.home.listeningToday}
+            </span>
+            <Clock className="w-4 h-4 shrink-0" style={{ color: activeTheme.accent }} />
+          </div>
+          <p
+            className="font-display font-mono text-lg sm:text-2xl font-bold truncate"
+            style={{ color: activeTheme.text }}
+          >
+            {formatListeningDuration(dailyStats.listenedSecondsToday)}
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between gap-2"
+          style={{
+            backgroundColor: activeTheme.surface,
+            border: '1px solid var(--void-border)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-medium truncate" style={{ color: activeTheme.muted }}>
+              {t.home.songsHeardToday}
+            </span>
+            <Headphones className="w-4 h-4 shrink-0" style={{ color: activeTheme.accent2 }} />
+          </div>
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <p
+              className="font-display font-mono text-lg sm:text-2xl font-bold"
+              style={{ color: activeTheme.text }}
+            >
+              {dailyStats.playsToday}
+            </p>
+            <span className="text-[11px] font-mono truncate" style={{ color: activeTheme.muted }}>
+              ({dailyStats.playedTrackIdsToday.length} {t.home.uniqueSongs})
+            </span>
+          </div>
+        </div>
+
+        <div
+          className="rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between gap-2"
+          style={{
+            backgroundColor: activeTheme.surface,
+            border: '1px solid var(--void-border)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] sm:text-xs font-medium truncate" style={{ color: activeTheme.muted }}>
+              {t.home.totalListening}
+            </span>
+            <Flame className="w-4 h-4 shrink-0" style={{ color: activeTheme.accent }} />
+          </div>
+          <p
+            className="font-display font-mono text-lg sm:text-2xl font-bold truncate"
+            style={{ color: activeTheme.text }}
+          >
+            {formatListeningDuration(dailyStats.totalListenedSeconds)}
+          </p>
+        </div>
+      </section>
 
       {/* Empty Library State vs Featured Player Card */}
       {tracks.length === 0 || !currentTrack ? (
@@ -219,12 +270,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             backgroundImage: `radial-gradient(circle at 50% 0%, ${hexToRgba(activeTheme.accent, 0.16)}, transparent 60%)`,
           }}
         >
-          <div
-            className="w-16 h-16 rounded-2xl flex items-center justify-center"
-            style={{ backgroundColor: hexToRgba(activeTheme.accent, 0.15) }}
-          >
-            <Music className="w-8 h-8" style={{ color: activeTheme.accent }} />
-          </div>
+          <VoidLogo size={60} accent={activeTheme.accent} accent2={activeTheme.accent2} />
           <h2 className="font-display text-xl font-bold" style={{ color: activeTheme.text }}>
             {isScanning ? t.library.scanning : t.library.emptyTitle}
           </h2>
@@ -242,19 +288,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <RefreshCw className={`w-4 h-4 ${isScanning ? 'animate-spin' : ''}`} />
               <span>{t.library.rescan}</span>
             </button>
-            <button
-              type="button"
-              onClick={onScanFolder}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
-              style={{
-                backgroundColor: activeTheme.surface2,
-                color: activeTheme.text,
-                border: '1px solid var(--void-border)',
-              }}
-            >
-              <FolderSearch className="w-4 h-4" />
-              <span>{t.home.scanDevice}</span>
-            </button>
+            {!nativeAndroid && (
+              <>
+                <button
+                  type="button"
+                  onClick={onScanFolder}
+                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
+                  style={{
+                    backgroundColor: activeTheme.surface2,
+                    color: activeTheme.text,
+                    border: '1px solid var(--void-border)',
+                  }}
+                >
+                  <FolderSearch className="w-4 h-4" />
+                  <span>{t.home.scanDevice}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onImportFiles}
+                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium"
+                  style={{
+                    backgroundColor: activeTheme.surface2,
+                    color: activeTheme.text,
+                    border: '1px solid var(--void-border)',
+                  }}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{t.home.importFiles}</span>
+                </button>
+              </>
+            )}
           </div>
         </section>
       ) : (
@@ -279,6 +342,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   src={currentTrack.coverUrl}
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"
+                  decoding="async"
                   className={`w-full h-full object-cover transition-transform duration-500 ${
                     isPlaying ? 'scale-105' : 'group-hover:scale-105'
                   }`}
@@ -341,6 +405,95 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </section>
 
+          {/* Top 10 Most Played Chart */}
+          <section className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4" style={{ color: activeTheme.accent }} />
+                <h2 className="font-display text-lg font-semibold" style={{ color: activeTheme.text }}>
+                  {t.home.topTenTitle}
+                </h2>
+              </div>
+              {topTenMostPlayed.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLibrarySubTab('most_played')}
+                  className="text-xs font-medium min-h-[36px] px-2"
+                  style={{ color: activeTheme.accent }}
+                >
+                  {t.library.tabs.most_played}
+                </button>
+              )}
+            </div>
+
+            {topTenMostPlayed.length === 0 ? (
+              <div
+                className="rounded-2xl p-4 text-xs"
+                style={{
+                  backgroundColor: activeTheme.surface,
+                  border: '1px solid var(--void-border)',
+                  color: activeTheme.muted,
+                }}
+              >
+                {t.home.topTenEmpty}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {topTenMostPlayed.map((tr, idx) => {
+                  const isActive = tr.id === currentTrack.id;
+                  const rankStr = String(idx + 1).padStart(2, '0');
+                  return (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      onClick={() => onPlayTrack(tr)}
+                      className="flex items-center gap-3 rounded-2xl p-2.5 text-start transition-colors active:scale-[0.99]"
+                      style={{
+                        backgroundColor: isActive
+                          ? hexToRgba(activeTheme.accent, 0.14)
+                          : activeTheme.surface,
+                        border: `1px solid ${isActive ? activeTheme.accent : 'var(--void-border)'}`,
+                      }}
+                    >
+                      <span
+                        className="w-7 text-center font-mono text-sm font-bold shrink-0"
+                        style={{
+                          color: idx < 3 ? activeTheme.accent2 : activeTheme.muted,
+                        }}
+                      >
+                        {rankStr}
+                      </span>
+                      <img
+                        src={tr.coverUrl}
+                        alt={tr.title}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-11 h-11 rounded-xl object-cover shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className="text-sm font-semibold truncate"
+                          style={{ color: isActive ? activeTheme.accent : activeTheme.text }}
+                        >
+                          {tr.title}
+                        </p>
+                        <p className="text-xs truncate mt-0.5" style={{ color: activeTheme.muted }}>
+                          {tr.artist}
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="font-mono">{tr.playCount} {t.home.playsCount}</span>
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono shrink-0" style={{ color: activeTheme.muted }}>
+                        {formatTime(tr.duration)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           {/* Recently Played */}
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
@@ -374,36 +527,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             )}
           </section>
-
-          {/* Most Played */}
-          {mostPlayed.length > 0 && (
-            <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-semibold" style={{ color: activeTheme.text }}>
-                  {t.home.mostPlayed}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => onOpenLibrarySubTab('most_played')}
-                  className="text-xs font-medium min-h-[36px] px-2"
-                  style={{ color: activeTheme.accent }}
-                >
-                  {t.library.tabs.most_played}
-                </button>
-              </div>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar void-h-scroll pb-1">
-                {mostPlayed.map((tr) => (
-                  <TrackCard
-                    key={tr.id}
-                    track={tr}
-                    isCurrent={tr.id === currentTrack.id}
-                    isPlaying={isPlaying}
-                    onClick={() => onPlayTrack(tr)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
 
           {/* Recently Added */}
           <section className="flex flex-col gap-3">

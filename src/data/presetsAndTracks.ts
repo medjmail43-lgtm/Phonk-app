@@ -3,16 +3,18 @@ import { AppSettings, AudioSettingsState, EqualizerPreset } from '../types/void'
 export const EQ_BAND_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 export const EQ_BAND_LABELS = ['31', '62', '125', '250', '500', '1K', '2K', '4K', '8K', '16K'];
 
-// Crisp inline SVG fallback cover when an audio file has no embedded artwork
+// Crisp inline Phonk Void Sigil fallback cover when an audio file has no embedded artwork
 export const DEFAULT_COVER_DATA_URI =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
-      <rect width="400" height="400" fill="#111114"/>
-      <circle cx="200" cy="200" r="130" fill="#18181D" stroke="#A855F7" stroke-opacity="0.4" stroke-width="3"/>
-      <circle cx="200" cy="200" r="88" stroke="#27272A" stroke-width="2"/>
-      <circle cx="200" cy="200" r="46" fill="#09090B" stroke="#A855F7" stroke-width="3"/>
-      <circle cx="200" cy="200" r="10" fill="#FFFFFF"/>
+      <rect width="400" height="400" fill="#09090D"/>
+      <path d="M76 164 A132 132 0 0 1 324 164" stroke="#A855F7" stroke-width="7" stroke-linecap="round"/>
+      <path d="M324 236 A132 132 0 0 1 76 236" stroke="#FF3155" stroke-width="7" stroke-linecap="round" stroke-opacity="0.85"/>
+      <circle cx="200" cy="200" r="102" stroke="#27272A" stroke-width="3" stroke-dasharray="14 10"/>
+      <path d="M110 118 L200 308 L290 118 L246 146 L200 242 L154 146 Z" fill="#F4F4F5"/>
+      <path d="M158 148 Q200 114 242 148 Q200 180 158 148 Z" fill="#09090D" stroke="#FF3155" stroke-width="4"/>
+      <polygon points="200,130 209,148 200,166 191,148" fill="#FF3155"/>
     </svg>`
   );
 

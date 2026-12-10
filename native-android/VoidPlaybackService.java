@@ -33,6 +33,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class VoidPlaybackService extends Service {
 
@@ -119,6 +121,12 @@ public class VoidPlaybackService extends Service {
     private boolean pauseOnDisconnect = true;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService playbackExecutor = Executors.newSingleThreadExecutor();
+    private volatile long playGeneration = 0L;
+    private int consecutiveErrors = 0;
+    private String cachedCoverPath = "";
+    private Bitmap cachedCoverBitmap = null;
+
     private final Runnable progressRunnable = new Runnable() {
         @Override
         public void run() {
@@ -270,6 +278,7 @@ public class VoidPlaybackService extends Service {
     public void onDestroy() {
         super.onDestroy();
         progressHandler.removeCallbacks(progressRunnable);
+        playbackExecutor.shutdownNow();
         try {
             unregisterReceiver(noisyReceiver);
         } catch (Exception ignored) {
@@ -312,10 +321,12 @@ public class VoidPlaybackService extends Service {
         if (queue.isEmpty() || index < 0 || index >= queue.size()) return;
         currentIndex = index;
         TrackItem item = queue.get(currentIndex);
-        startPlayingPath(item);
+        final long gen = ++playGeneration;
+        playbackExecutor.execute(() -> startPlayingPath(item, gen));
     }
 
-    private void startPlayingPath(TrackItem item) {
+    private synchronized void startPlayingPath(TrackItem item, long gen) {
+        if (gen != playGeneration) return;
         if (item == null || item.filePath == null || item.filePath.isEmpty()) return;
         requestAudioFocus();
         releaseAudioEffects();
@@ -331,7 +342,13 @@ public class VoidPlaybackService extends Service {
             );
             mediaPlayer.setOnCompletionListener(mp -> handleTrackCompleted());
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                skipNext();
+                consecutiveErrors++;
+                if (consecutiveErrors < Math.min(queue.size(), 5)) {
+                    skipNext();
+                } else {
+                    consecutiveErrors = 0;
+                    pausePlayback();
+                }
                 return true;
             });
         } else {
@@ -344,10 +361,12 @@ public class VoidPlaybackService extends Service {
         try {
             mediaPlayer.setDataSource(item.filePath);
             mediaPlayer.prepare();
+            if (gen != playGeneration) return;
             applyVolumeAndBalance(volume, balance);
             applySpeedAndPitch(speed, preservePitch);
             attachAudioEffects(mediaPlayer.getAudioSessionId());
             mediaPlayer.start();
+            consecutiveErrors = 0;
 
             updateMediaSessionAndNotification(true);
             progressHandler.removeCallbacks(progressRunnable);
@@ -575,9 +594,17 @@ public class VoidPlaybackService extends Service {
 
         Bitmap artwork = null;
         if (item.coverPath != null && !item.coverPath.isEmpty()) {
-            File f = new File(item.coverPath);
-            if (f.exists()) {
-                artwork = BitmapFactory.decodeFile(item.coverPath);
+            if (item.coverPath.equals(cachedCoverPath) && cachedCoverBitmap != null) {
+                artwork = cachedCoverBitmap;
+            } else {
+                File f = new File(item.coverPath);
+                if (f.exists()) {
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inSampleSize = 2;
+                    artwork = BitmapFactory.decodeFile(item.coverPath, opts);
+                    cachedCoverPath = item.coverPath;
+                    cachedCoverBitmap = artwork;
+                }
             }
         }
 

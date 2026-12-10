@@ -155,3 +155,11 @@ export interface LyricLine {
   time: number; // seconds, -1 for unsynced plain lines
   text: string;
 }
+
+export interface DailyListeningStats {
+  dateKey: string;
+  listenedSecondsToday: number;
+  playsToday: number;
+  totalListenedSeconds: number;
+  playedTrackIdsToday: string[];
+}

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Disc3,
-  FolderSearch,
   Home,
   Library,
   ListMusic,
@@ -21,12 +20,14 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PlaylistsView } from './components/PlaylistsView';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
+import { VoidLogo } from './components/VoidLogo';
 import { useI18n } from './i18n/I18nContext';
 import { useTheme } from './theme/ThemeContext';
 import { hexToRgba } from './theme/themes';
 import {
   AppSettings,
   AudioSettingsState,
+  DailyListeningStats,
   EqualizerPreset,
   LibrarySortBy,
   LibrarySubTab,
@@ -61,12 +62,14 @@ import {
   collectFilesFromDirectoryHandle,
   deleteLocalTrack,
   exportFullBackupJson,
+  getTodayDateKey,
   importFullBackupJson,
   importLocalAudioFiles,
   loadAppSettings,
   loadAudioSettings,
   loadCachedNativeTracks,
   loadCustomPresets,
+  loadDailyStats,
   loadDeletedPlaylists,
   loadFavorites,
   loadLastTrackId,
@@ -80,6 +83,7 @@ import {
   saveAudioSettings,
   saveCachedNativeTracks,
   saveCustomPresets,
+  saveDailyStats,
   saveDeletedPlaylists,
   saveFavorites,
   saveLastTrackId,
@@ -117,6 +121,8 @@ export default function App() {
   const filePickerRef = useRef<HTMLInputElement | null>(null);
   const folderPickerRef = useRef<HTMLInputElement | null>(null);
   const lastRecordedNativeTrackRef = useRef<string | null>(null);
+  const lastSyncedQueueSigRef = useRef<string>('');
+  const dailyStatsRef = useRef<DailyListeningStats>(loadDailyStats());
 
   // Navigation & Modals
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -140,6 +146,7 @@ export default function App() {
   const [searchHistory, setSearchHistory] = useState<string[]>(() => loadSearchHistory());
   const [metaOverrides, setMetaOverrides] = useState(() => loadTrackMetaOverrides());
   const [playStats, setPlayStats] = useState(() => loadPlayStats());
+  const [dailyStats, setDailyStats] = useState<DailyListeningStats>(() => dailyStatsRef.current);
 
   // Playback State
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(() =>
@@ -158,6 +165,42 @@ export default function App() {
   const [scanStatusText, setScanStatusText] = useState<string | null>(null);
   const [sleepSecondsLeft, setSleepSecondsLeft] = useState<number | null>(null);
   const [sleepEndOfTrack, setSleepEndOfTrack] = useState(false);
+
+  // Keep dailyStatsRef synced
+  useEffect(() => {
+    dailyStatsRef.current = dailyStats;
+  }, [dailyStats]);
+
+  // Real-time listening duration tracker (increments while audio is playing, saves every 5s)
+  useEffect(() => {
+    if (!isPlaying) {
+      saveDailyStats(dailyStatsRef.current);
+      return;
+    }
+    let ticks = 0;
+    const timerId = window.setInterval(() => {
+      ticks++;
+      const today = getTodayDateKey();
+      setDailyStats((prev) => {
+        const isSameDay = prev.dateKey === today;
+        const updated: DailyListeningStats = {
+          dateKey: today,
+          listenedSecondsToday: (isSameDay ? prev.listenedSecondsToday : 0) + 1,
+          playsToday: isSameDay ? prev.playsToday : 0,
+          totalListenedSeconds: prev.totalListenedSeconds + 1,
+          playedTrackIdsToday: isSameDay ? prev.playedTrackIdsToday : [],
+        };
+        if (ticks % 5 === 0) {
+          saveDailyStats(updated);
+        }
+        return updated;
+      });
+    }, 1000);
+    return () => {
+      window.clearInterval(timerId);
+      saveDailyStats(dailyStatsRef.current);
+    };
+  }, [isPlaying]);
 
   // Merge Real Tracks with Favorites, Play Stats, and Metadata Overrides
   const tracks = useMemo<Track[]>(() => {
@@ -228,6 +271,7 @@ export default function App() {
         });
         if (changed) {
           saveCachedNativeTracks(next);
+          lastSyncedQueueSigRef.current = '';
           return next;
         }
         return prev;
@@ -257,6 +301,7 @@ export default function App() {
             );
             setNativeTracks(androidSongs);
             saveCachedNativeTracks(androidSongs);
+            lastSyncedQueueSigRef.current = '';
             setScanStatusText(`${androidSongs.length + cachedLocal.length} ${t.library.foundTracks}`);
             window.setTimeout(() => setScanStatusText(null), 3000);
           }
@@ -306,7 +351,6 @@ export default function App() {
       if (cached.length === 0 && appSettings.autoScanOnStart) {
         void runAutomaticDeviceScan(true);
       }
-      // Sync live state if background service is already playing from notification
       void getNativeState().then((st) => {
         if (st && st.trackId) {
           setCurrentTrackId(st.trackId);
@@ -376,6 +420,22 @@ export default function App() {
         [trackId]: { playCount: cur.playCount + 1, lastPlayedAt: Date.now() },
       };
       savePlayStats(next);
+      return next;
+    });
+
+    const today = getTodayDateKey();
+    setDailyStats((prev) => {
+      const sameDay = prev.dateKey === today;
+      const existingIds = sameDay ? prev.playedTrackIdsToday : [];
+      const nextIds = existingIds.includes(trackId) ? existingIds : [...existingIds, trackId];
+      const next: DailyListeningStats = {
+        dateKey: today,
+        listenedSecondsToday: sameDay ? prev.listenedSecondsToday : 0,
+        playsToday: (sameDay ? prev.playsToday : 0) + 1,
+        totalListenedSeconds: prev.totalListenedSeconds,
+        playedTrackIdsToday: nextIds,
+      };
+      saveDailyStats(next);
       return next;
     });
   }, []);
@@ -465,11 +525,18 @@ export default function App() {
           listToSend.unshift(track);
           idx = 0;
         }
+
         lastRecordedNativeTrackRef.current = track.id;
         setIsPlaying(true);
-        await setNativeQueue(listToSend, idx, isShuffle, repeatMode);
-        await setNativeAudioSettings(audioSettings);
-        await setNativeVolumeBalance(volume, audioSettings.balance);
+
+        const queueSig = `${listToSend.length}:${listToSend[0]?.id ?? ''}:${listToSend[listToSend.length - 1]?.id ?? ''}:${listToSend.filter((x) => !!x.coverPath).length}`;
+        if (lastSyncedQueueSigRef.current !== queueSig) {
+          lastSyncedQueueSigRef.current = queueSig;
+          await setNativeQueue(listToSend, idx, isShuffle, repeatMode);
+          await setNativeAudioSettings(audioSettings);
+          await setNativeVolumeBalance(volume, audioSettings.balance);
+        }
+
         await playNativeIndex(idx);
         recordPlay(track.id);
         return;
@@ -678,6 +745,7 @@ export default function App() {
     setNativeTracks((prev) => {
       const next = prev.filter((tr) => tr.id !== id);
       saveCachedNativeTracks(next);
+      lastSyncedQueueSigRef.current = '';
       return next;
     });
     if (currentTrackId === id) {
@@ -882,7 +950,7 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Top Bar Contract (Locked, zero horizontal shift) */}
+      {/* Clean Top Bar (Phonk Void Logo + Navigation + Quick EQ, zero manual scan clutter) */}
       <header
         className="shrink-0 z-30 h-14 border-b"
         style={{
@@ -897,10 +965,15 @@ export default function App() {
               e.preventDefault();
               setActiveTab('home');
             }}
-            className="font-display text-xl font-bold tracking-wider whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-wider whitespace-nowrap shrink-0"
             style={{ color: activeTheme.text }}
           >
-            VOID MUSIC
+            <VoidLogo
+              size={30}
+              accent={activeTheme.accent}
+              accent2={activeTheme.accent2}
+            />
+            <span>VOID MUSIC</span>
           </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
@@ -928,23 +1001,28 @@ export default function App() {
           <div className="shrink-0">
             <button
               type="button"
-              onClick={() => void handleScanFolderTrigger()}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0"
-              style={{ backgroundColor: activeTheme.accent }}
+              onClick={() => setEqualizerOpen(true)}
+              aria-label={t.player.equalizer}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: activeTheme.surface,
+                color: activeTheme.accent,
+                border: '1px solid var(--void-border)',
+              }}
             >
-              <FolderSearch className="w-4 h-4 shrink-0" />
-              <span>{t.library.scanFolder}</span>
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content (Strictly Vertical Scroll inside Locked App Viewport) */}
-      <main className="flex-1 w-full max-w-7xl mx-auto overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-5 pb-36 lg:pb-24">
+      <main className="void-v-scroll flex-1 w-full max-w-7xl mx-auto overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-5 pb-36 lg:pb-24">
         {activeTab === 'home' && (
           <HomeView
             tracks={tracks}
             playlists={playlists}
+            dailyStats={dailyStats}
             currentTrack={currentTrack}
             isPlaying={isPlaying}
             isScanning={isScanning}
@@ -993,7 +1071,10 @@ export default function App() {
             }
             onPlayTrack={(tr) => void playTrack(tr)}
             onToggleFavorite={handleToggleFavorite}
-            onAddToQueue={(ids) => setQueueIds((prev) => [...prev, ...ids])}
+            onAddToQueue={(ids) => {
+              lastSyncedQueueSigRef.current = '';
+              setQueueIds((prev) => [...prev, ...ids]);
+            }}
             onAddToPlaylist={handleAddToPlaylist}
             onDeleteLocalTrack={(id) => void handleDeleteLocalTrack(id)}
             onUpdateTrackMeta={(id, patch) => void handleUpdateTrackMeta(id, patch)}
@@ -1018,6 +1099,7 @@ export default function App() {
             onReorderPlaylistTrack={handleReorderPlaylist}
             onPlayPlaylist={(list) => {
               if (list.length === 0) return;
+              lastSyncedQueueSigRef.current = '';
               setQueueIds(list.map((tr) => tr.id));
               void playTrack(list[0]);
             }}
@@ -1230,10 +1312,14 @@ export default function App() {
             const target = queueTracks[idx];
             if (target) void playTrack(target);
           }}
-          onRemoveFromQueue={(idx) =>
-            setQueueIds((prev) => prev.filter((_, i) => i !== idx))
-          }
-          onClearQueue={() => setQueueIds([])}
+          onRemoveFromQueue={(idx) => {
+            lastSyncedQueueSigRef.current = '';
+            setQueueIds((prev) => prev.filter((_, i) => i !== idx));
+          }}
+          onClearQueue={() => {
+            lastSyncedQueueSigRef.current = '';
+            setQueueIds([]);
+          }}
           onSetSleepTimer={(mins, eot) => {
             setSleepEndOfTrack(!!eot);
             setSleepSecondsLeft(mins !== null ? mins * 60 : null);
