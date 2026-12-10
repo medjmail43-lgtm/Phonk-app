@@ -37,8 +37,9 @@ jobs:
 
       - name: Generate Phonk Void PNG icons from SVG
         run: |
-          npm install --no-save --legacy-peer-deps sharp
-          node -e '
+          mkdir -p /tmp/icon-tools
+          npm --prefix /tmp/icon-tools install --no-save sharp
+          NODE_PATH=/tmp/icon-tools/node_modules node -e '
             const sharp = require("sharp");
             const fs = require("fs");
             const svg = fs.readFileSync("public/icon.svg");
@@ -47,7 +48,7 @@ jobs:
               await sharp(svg).resize(512, 512).png().toFile("public/pwa-512x512.png");
               await sharp(svg).resize(512, 512).png().toFile("public/pwa-maskable-512x512.png");
               await sharp(svg).resize(180, 180).png().toFile("public/apple-touch-icon.png");
-            })();
+            })().catch((e) => { console.error(e); process.exit(1); });
           '
 
       - name: Run TypeScript check
@@ -68,7 +69,7 @@ jobs:
 
       - name: Apply custom Phonk Void launcher icons to Android mipmaps
         run: |
-          node -e '
+          NODE_PATH=/tmp/icon-tools/node_modules node -e '
             const sharp = require("sharp");
             const fs = require("fs");
             const svg = fs.readFileSync("public/icon.svg");
@@ -88,7 +89,7 @@ jobs:
                   await sharp(svg).resize(Math.round(sz * 2.25), Math.round(sz * 2.25)).png().toFile(`${base}/ic_launcher_foreground.png`);
                 }
               }
-            })();
+            })().catch((e) => { console.error(e); process.exit(1); });
           '
 
       - name: Inject native Android MediaStore scanner, Playback Service & MainActivity
