@@ -51,6 +51,13 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Inject native Android MediaStore scanner & MainActivity
+        run: |
+          JAVA_DIR="android/app/src/main/java/com/voidmusic/player"
+          mkdir -p "$JAVA_DIR"
+          cp native-android/VoidMediaScannerPlugin.java "$JAVA_DIR/VoidMediaScannerPlugin.java"
+          cp native-android/MainActivity.java "$JAVA_DIR/MainActivity.java"
+
       - name: Configure Android audio & media permissions
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
@@ -71,6 +78,9 @@ jobs:
                 if (!xml.includes(perm)) {
                   xml = xml.replace("<application", `<uses-permission android:name="${perm}" />\n    <application`);
                 }
+              }
+              if (!xml.includes("requestLegacyExternalStorage")) {
+                xml = xml.replace("<application", `<application android:requestLegacyExternalStorage="true"`);
               }
               fs.writeFileSync(p, xml);
             '

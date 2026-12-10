@@ -26,7 +26,7 @@ import { formatTime } from '../utils/formatters';
 interface LibraryViewProps {
   tracks: Track[];
   playlists: Playlist[];
-  currentTrackId: string;
+  currentTrackId: string | null;
   isPlaying: boolean;
   isScanning: boolean;
   scanStatusText: string | null;
@@ -423,7 +423,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       {/* Group Grid (Albums, Artists, Genres, Folders) */}
-      {showGroupGrid ? (
+      {showGroupGrid && groups.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
           {groups.map((grp) => (
             <button
@@ -460,7 +460,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </button>
           ))}
         </div>
-      ) : displayedTracks.length === 0 ? (
+      ) : displayedTracks.length === 0 || (showGroupGrid && groups.length === 0) ? (
         <div
           className="rounded-3xl p-8 text-center flex flex-col items-center gap-3"
           style={{
@@ -470,11 +470,36 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         >
           <Music className="w-10 h-10" style={{ color: activeTheme.muted }} />
           <p className="text-base font-semibold" style={{ color: activeTheme.text }}>
-            {t.library.emptyTitle}
+            {isScanning ? t.library.scanning : t.library.emptyTitle}
           </p>
           <p className="text-xs max-w-sm" style={{ color: activeTheme.muted }}>
             {t.library.emptyDesc}
           </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 mt-2">
+            <button
+              type="button"
+              onClick={onRescan}
+              disabled={isScanning}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+              style={{ backgroundColor: activeTheme.accent }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
+              <span>{t.library.rescan}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onScanFolder}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium"
+              style={{
+                backgroundColor: activeTheme.surface2,
+                color: activeTheme.text,
+                border: '1px solid var(--void-border)',
+              }}
+            >
+              <FolderSearch className="w-3.5 h-3.5" />
+              <span>{t.library.scanFolder}</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="flex flex-col gap-2">
@@ -538,7 +563,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <p className="text-xs truncate mt-0.5" style={{ color: activeTheme.muted }}>
                       {tr.artist}
                       <span className="mx-1.5" aria-hidden="true">·</span>
-                      <span>{tr.isLocal ? t.library.localBadge : t.library.studioBadge}</span>
+                      <span>{tr.folder}</span>
                       <span className="mx-1.5" aria-hidden="true">·</span>
                       <span className="font-mono">{formatTime(tr.duration)}</span>
                     </p>

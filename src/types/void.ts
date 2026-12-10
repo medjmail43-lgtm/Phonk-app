@@ -43,17 +43,6 @@ export type EqPresetId =
   | 'balanced'
   | string;
 
-export interface PhonkPattern {
-  bpm: number;
-  cowbellSteps: number[];
-  bassSteps: number[];
-  kickSteps: number[];
-  snareSteps: number[];
-  hatSteps: number[];
-  drive: number;
-  cowbellTone: 'classic' | 'dark' | 'metallic';
-}
-
 export interface Track {
   id: string;
   title: string;
@@ -72,7 +61,8 @@ export interface Track {
   lyrics?: string;
   mimeType?: string;
   fileSize?: number;
-  pattern?: PhonkPattern;
+  filePath?: string;
+  source?: 'android' | 'indexeddb' | 'handle';
 }
 
 export interface Playlist {

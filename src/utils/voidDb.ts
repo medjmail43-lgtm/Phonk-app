@@ -1,32 +1,32 @@
 import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_AUDIO_SETTINGS,
+  DEFAULT_COVER_DATA_URI,
+} from '../data/presetsAndTracks';
+import {
   AppSettings,
   AudioSettingsState,
   EqualizerPreset,
   Playlist,
   Track,
 } from '../types/void';
-import {
-  BUILT_IN_STUDIO_TRACKS,
-  DEFAULT_APP_SETTINGS,
-  DEFAULT_AUDIO_SETTINGS,
-  STUDIO_COVERS,
-} from '../data/presetsAndTracks';
 
-const DB_NAME = 'void_music_db_v1';
-const DB_VERSION = 1;
+const DB_NAME = 'void_music_db_v2';
+const DB_VERSION = 2;
 const TRACK_STORE = 'local_tracks';
+const HANDLE_STORE = 'folder_handles';
 
 const KEYS = {
-  favorites: 'void_favorites_v1',
-  playlists: 'void_playlists_v1',
-  deletedPlaylists: 'void_deleted_playlists_v1',
-  audioSettings: 'void_audio_settings_v1',
-  customPresets: 'void_custom_eq_presets_v1',
-  appSettings: 'void_app_settings_v1',
-  searchHistory: 'void_search_history_v1',
-  trackMetaOverrides: 'void_track_meta_v1',
-  playStats: 'void_play_stats_v1',
-  lastTrackId: 'void_last_track_v1',
+  favorites: 'void_favorites_v2',
+  playlists: 'void_playlists_v2',
+  deletedPlaylists: 'void_deleted_playlists_v2',
+  audioSettings: 'void_audio_settings_v2',
+  customPresets: 'void_custom_eq_presets_v2',
+  appSettings: 'void_app_settings_v2',
+  searchHistory: 'void_search_history_v2',
+  trackMetaOverrides: 'void_track_meta_v2',
+  playStats: 'void_play_stats_v2',
+  lastTrackId: 'void_last_track_v2',
 };
 
 export interface StoredLocalTrackRecord {
@@ -67,16 +67,23 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(TRACK_STORE)) {
         db.createObjectStore(TRACK_STORE, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(HANDLE_STORE)) {
+        db.createObjectStore(HANDLE_STORE, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-function parseFilenameMetadata(file: File): { title: string; artist: string; album: string; folder: string } {
+function parseFilenameMetadata(
+  file: File,
+  folderOverride?: string
+): { title: string; artist: string; album: string; folder: string } {
   const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
   const pathParts = relPath.split('/').filter(Boolean);
-  const folder = pathParts.length > 1 ? pathParts[pathParts.length - 2] : 'Device Music';
+  const folder =
+    folderOverride || (pathParts.length > 1 ? pathParts[pathParts.length - 2] : 'Music');
   const rawName = file.name.replace(/\.[^/.]+$/, '').trim();
   const dashSplit = rawName.split(' - ');
   if (dashSplit.length >= 2) {
@@ -89,7 +96,7 @@ function parseFilenameMetadata(file: File): { title: string; artist: string; alb
   }
   return {
     title: rawName || 'Unknown Track',
-    artist: 'Local Artist',
+    artist: 'Unknown Artist',
     album: folder,
     folder,
   };
@@ -113,7 +120,8 @@ export async function importLocalAudioFiles(
   files: FileList | File[],
   minDurationSec: number,
   excludedFolders: string[],
-  probeDuration: (f: File) => Promise<number>
+  probeDuration: (f: File) => Promise<number>,
+  folderNameHint?: string
 ): Promise<{ imported: Track[]; skippedDuplicates: number; skippedFiltered: number }> {
   const existing = await getAllStoredLocalRecords();
   const existingSig = new Set(existing.map((r) => `${r.title.toLowerCase()}::${r.fileSize}`));
@@ -132,7 +140,7 @@ export async function importLocalAudioFiles(
       continue;
     }
 
-    const meta = parseFilenameMetadata(file);
+    const meta = parseFilenameMetadata(file, folderNameHint);
     if (excludedLower.some((ex) => meta.folder.toLowerCase().includes(ex))) {
       skippedFiltered++;
       continue;
@@ -157,7 +165,7 @@ export async function importLocalAudioFiles(
       title: meta.title,
       artist: meta.artist,
       album: meta.album,
-      genre: 'Local Audio',
+      genre: 'Music',
       folder: meta.folder,
       duration: Math.max(1, Math.round(dur)),
       mimeType: file.type || 'audio/mpeg',
@@ -182,7 +190,7 @@ export async function importLocalAudioFiles(
       folder: record.folder,
       bpm: 0,
       duration: record.duration,
-      coverUrl: STUDIO_COVERS[(existing.length + imported.length) % STUDIO_COVERS.length],
+      coverUrl: DEFAULT_COVER_DATA_URI,
       isLocal: true,
       isFavorite: false,
       playCount: 0,
@@ -190,6 +198,7 @@ export async function importLocalAudioFiles(
       addedAt: record.createdAt,
       mimeType: record.mimeType,
       fileSize: record.fileSize,
+      source: 'indexeddb',
     });
   }
 
@@ -200,7 +209,7 @@ export async function loadLocalTracks(): Promise<Track[]> {
   const rows = await getAllStoredLocalRecords();
   return rows
     .sort((a, b) => b.createdAt - a.createdAt)
-    .map((row, idx) => ({
+    .map((row) => ({
       id: row.id,
       title: row.title,
       artist: row.artist,
@@ -209,7 +218,7 @@ export async function loadLocalTracks(): Promise<Track[]> {
       folder: row.folder,
       bpm: 0,
       duration: row.duration,
-      coverUrl: row.customCoverDataUrl || STUDIO_COVERS[idx % STUDIO_COVERS.length],
+      coverUrl: row.customCoverDataUrl || DEFAULT_COVER_DATA_URI,
       isLocal: true,
       isFavorite: false,
       playCount: 0,
@@ -218,6 +227,7 @@ export async function loadLocalTracks(): Promise<Track[]> {
       lyrics: row.lyrics,
       mimeType: row.mimeType,
       fileSize: row.fileSize,
+      source: 'indexeddb',
     }));
 }
 
@@ -248,7 +258,12 @@ export async function deleteLocalTrack(id: string): Promise<void> {
 
 export async function updateLocalTrackRecord(
   id: string,
-  patch: Partial<Pick<StoredLocalTrackRecord, 'title' | 'artist' | 'album' | 'genre' | 'lyrics' | 'customCoverDataUrl'>>
+  patch: Partial<
+    Pick<
+      StoredLocalTrackRecord,
+      'title' | 'artist' | 'album' | 'genre' | 'lyrics' | 'customCoverDataUrl'
+    >
+  >
 ): Promise<void> {
   try {
     const db = await openDb();
@@ -271,6 +286,73 @@ export async function updateLocalTrackRecord(
   }
 }
 
+// Persist File System Access API Directory Handle for web auto-rescan
+export async function saveLinkedDirectoryHandle(handle: FileSystemDirectoryHandle): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(HANDLE_STORE, 'readwrite');
+      tx.objectStore(HANDLE_STORE).put({ id: 'primary_music_dir', handle });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore if browser restricts handle serialization
+  }
+}
+
+export async function loadLinkedDirectoryHandle(): Promise<FileSystemDirectoryHandle | null> {
+  try {
+    const db = await openDb();
+    const row = await new Promise<{ id: string; handle: FileSystemDirectoryHandle } | undefined>(
+      (resolve, reject) => {
+        const tx = db.transaction(HANDLE_STORE, 'readonly');
+        const req = tx.objectStore(HANDLE_STORE).get('primary_music_dir');
+        req.onsuccess = () =>
+          resolve(req.result as { id: string; handle: FileSystemDirectoryHandle } | undefined);
+        req.onerror = () => reject(req.error);
+      }
+    );
+    return row?.handle ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function collectFilesFromDirectoryHandle(
+  dirHandle: FileSystemDirectoryHandle,
+  excludedFolders: string[]
+): Promise<{ file: File; folderName: string }[]> {
+  const excludedLower = excludedFolders.map((f) => f.trim().toLowerCase()).filter(Boolean);
+  const collected: { file: File; folderName: string }[] = [];
+
+  async function walk(handle: FileSystemDirectoryHandle, currentFolder: string) {
+    if (excludedLower.some((ex) => currentFolder.toLowerCase().includes(ex))) {
+      return;
+    }
+    const iter = (
+      handle as FileSystemDirectoryHandle & {
+        values(): AsyncIterableIterator<FileSystemHandle>;
+      }
+    ).values();
+    for await (const entry of iter) {
+      if (entry.kind === 'file') {
+        const fileHandle = entry as FileSystemFileHandle;
+        const file = await fileHandle.getFile();
+        const isAudioExt = /\.(mp3|flac|wav|aac|ogg|m4a|opus|webm)$/i.test(file.name);
+        if (file.type.startsWith('audio/') || isAudioExt) {
+          collected.push({ file, folderName: currentFolder });
+        }
+      } else if (entry.kind === 'directory') {
+        await walk(entry as FileSystemDirectoryHandle, entry.name);
+      }
+    }
+  }
+
+  await walk(dirHandle, dirHandle.name || 'Music');
+  return collected;
+}
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -289,23 +371,10 @@ function writeJson<T>(key: string, value: T): void {
   }
 }
 
-export const loadFavorites = (): string[] =>
-  readJson<string[]>(
-    KEYS.favorites,
-    BUILT_IN_STUDIO_TRACKS.filter((t) => t.isFavorite).map((t) => t.id)
-  );
+export const loadFavorites = (): string[] => readJson<string[]>(KEYS.favorites, []);
 export const saveFavorites = (ids: string[]) => writeJson(KEYS.favorites, ids);
 
-export const loadPlaylists = (): Playlist[] =>
-  readJson<Playlist[]>(KEYS.playlists, [
-    {
-      id: 'pl-midnight-drift',
-      name: 'Midnight Drift Session',
-      trackIds: ['void-drift-silvia', 'void-brazilian-rotor', 'void-nightrun-tunnel'],
-      createdAt: Date.now() - 86400000,
-      updatedAt: Date.now() - 86400000,
-    },
-  ]);
+export const loadPlaylists = (): Playlist[] => readJson<Playlist[]>(KEYS.playlists, []);
 export const savePlaylists = (list: Playlist[]) => writeJson(KEYS.playlists, list);
 
 export const loadDeletedPlaylists = (): Playlist[] =>
@@ -357,13 +426,13 @@ export const loadPlayStats = (): Record<string, PlayStat> =>
   readJson<Record<string, PlayStat>>(KEYS.playStats, {});
 export const savePlayStats = (s: Record<string, PlayStat>) => writeJson(KEYS.playStats, s);
 
-export const loadLastTrackId = (): string => readJson<string>(KEYS.lastTrackId, BUILT_IN_STUDIO_TRACKS[0].id);
-export const saveLastTrackId = (id: string) => writeJson(KEYS.lastTrackId, id);
+export const loadLastTrackId = (): string | null => readJson<string | null>(KEYS.lastTrackId, null);
+export const saveLastTrackId = (id: string | null) => writeJson(KEYS.lastTrackId, id);
 
 export function exportFullBackupJson(): string {
   return JSON.stringify(
     {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       playlists: loadPlaylists(),
       favorites: loadFavorites(),

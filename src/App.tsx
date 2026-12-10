@@ -21,7 +21,6 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PlaylistsView } from './components/PlaylistsView';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
-import { BUILT_IN_STUDIO_TRACKS } from './data/presetsAndTracks';
 import { useI18n } from './i18n/I18nContext';
 import { useTheme } from './theme/ThemeContext';
 import { hexToRgba } from './theme/themes';
@@ -38,6 +37,13 @@ import {
   Track,
 } from './types/void';
 import {
+  checkNativeAudioPermission,
+  isNativeAndroid,
+  requestNativeAudioPermission,
+  scanNativeAndroidMediaStore,
+} from './utils/androidScanner';
+import {
+  collectFilesFromDirectoryHandle,
   deleteLocalTrack,
   exportFullBackupJson,
   importFullBackupJson,
@@ -48,6 +54,7 @@ import {
   loadDeletedPlaylists,
   loadFavorites,
   loadLastTrackId,
+  loadLinkedDirectoryHandle,
   loadLocalTracks,
   loadPlaylists,
   loadPlayStats,
@@ -59,6 +66,7 @@ import {
   saveDeletedPlaylists,
   saveFavorites,
   saveLastTrackId,
+  saveLinkedDirectoryHandle,
   savePlaylists,
   savePlayStats,
   saveSearchHistory,
@@ -100,8 +108,11 @@ export default function App() {
   const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
 
-  // Persistent Data State
-  const [localTracks, setLocalTracks] = useState<Track[]>([]);
+  // Real Device Music Tracks (Zero Demo Tracks)
+  const [nativeTracks, setNativeTracks] = useState<Track[]>([]);
+  const [indexedDbTracks, setIndexedDbTracks] = useState<Track[]>([]);
+
+  // Persistent User Data
   const [favorites, setFavorites] = useState<string[]>(() => loadFavorites());
   const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists());
   const [deletedPlaylists, setDeletedPlaylists] = useState<Playlist[]>(() => loadDeletedPlaylists());
@@ -113,13 +124,13 @@ export default function App() {
   const [playStats, setPlayStats] = useState(() => loadPlayStats());
 
   // Playback State
-  const [currentTrackId, setCurrentTrackId] = useState<string>(() =>
-    appSettings.resumePlayback ? loadLastTrackId() : BUILT_IN_STUDIO_TRACKS[0].id
+  const [currentTrackId, setCurrentTrackId] = useState<string | null>(() =>
+    appSettings.resumePlayback ? loadLastTrackId() : null
   );
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(BUILT_IN_STUDIO_TRACKS[0].duration);
+  const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.88);
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
@@ -130,10 +141,16 @@ export default function App() {
   const [sleepSecondsLeft, setSleepSecondsLeft] = useState<number | null>(null);
   const [sleepEndOfTrack, setSleepEndOfTrack] = useState(false);
 
-  // Merged Tracks with Favorites, Play Stats, and Metadata Overrides
+  // Merge Real Tracks with Favorites, Play Stats, and Metadata Overrides
   const tracks = useMemo<Track[]>(() => {
     const favSet = new Set(favorites);
-    return [...localTracks, ...BUILT_IN_STUDIO_TRACKS].map((tr) => {
+    const mergedMap = new Map<string, Track>();
+    for (const tr of [...nativeTracks, ...indexedDbTracks]) {
+      if (!mergedMap.has(tr.id)) {
+        mergedMap.set(tr.id, tr);
+      }
+    }
+    return Array.from(mergedMap.values()).map((tr) => {
       const ov = metaOverrides[tr.id];
       const st = playStats[tr.id];
       return {
@@ -149,12 +166,16 @@ export default function App() {
         lastPlayedAt: st?.lastPlayedAt ?? tr.lastPlayedAt,
       };
     });
-  }, [localTracks, favorites, metaOverrides, playStats]);
+  }, [nativeTracks, indexedDbTracks, favorites, metaOverrides, playStats]);
 
-  const currentTrack = useMemo(
-    () => tracks.find((tr) => tr.id === currentTrackId) ?? tracks[0],
-    [tracks, currentTrackId]
-  );
+  const currentTrack = useMemo<Track | null>(() => {
+    if (tracks.length === 0) return null;
+    if (currentTrackId) {
+      const found = tracks.find((tr) => tr.id === currentTrackId);
+      if (found) return found;
+    }
+    return tracks[0];
+  }, [tracks, currentTrackId]);
 
   const queueTracks = useMemo(() => {
     const map = new Map(tracks.map((tr) => [tr.id, tr]));
@@ -162,13 +183,77 @@ export default function App() {
     return activeIds.map((id) => map.get(id)).filter((x): x is Track => !!x);
   }, [tracks, queueIds]);
 
-  // Initial Load of IndexedDB Local Audio Files
-  useEffect(() => {
-    void loadLocalTracks().then((loaded) => {
-      if (loaded.length > 0) {
-        setLocalTracks(loaded);
+  // Automatic Device Scan Function (Android MediaStore OR linked Web Folder + IndexedDB)
+  const runAutomaticDeviceScan = useCallback(
+    async (requestPermissionIfNeeded: boolean) => {
+      setIsScanning(true);
+      setScanStatusText(null);
+
+      try {
+        // 1. Always load any previously cached browser/local tracks
+        const cachedLocal = await loadLocalTracks();
+        setIndexedDbTracks(cachedLocal);
+
+        // 2. If running as real Android APK (Capacitor), query MediaStore automatically
+        if (isNativeAndroid()) {
+          let granted = await checkNativeAudioPermission();
+          if (!granted && requestPermissionIfNeeded) {
+            granted = await requestNativeAudioPermission();
+          }
+          if (granted) {
+            const androidSongs = await scanNativeAndroidMediaStore(
+              appSettings.minTrackDurationSec,
+              appSettings.excludedFolders
+            );
+            setNativeTracks(androidSongs);
+            setScanStatusText(`${androidSongs.length + cachedLocal.length} ${t.library.foundTracks}`);
+            window.setTimeout(() => setScanStatusText(null), 3500);
+          }
+          return;
+        }
+
+        // 3. On Web/PWA: if user linked a Music directory handle previously & permission is granted, rescan automatically
+        const dirHandle = await loadLinkedDirectoryHandle();
+        if (dirHandle) {
+          const permApi = dirHandle as FileSystemDirectoryHandle & {
+            queryPermission?: (opts: { mode: string }) => Promise<string>;
+          };
+          const perm = permApi.queryPermission ? await permApi.queryPermission({ mode: 'read' }) : 'prompt';
+          if (perm === 'granted') {
+            const collected = await collectFilesFromDirectoryHandle(
+              dirHandle,
+              appSettings.excludedFolders
+            );
+            if (collected.length > 0) {
+              const res = await importLocalAudioFiles(
+                collected.map((c) => c.file),
+                appSettings.minTrackDurationSec,
+                appSettings.excludedFolders,
+                probeAudioDuration,
+                dirHandle.name
+              );
+              if (res.imported.length > 0) {
+                const refreshed = await loadLocalTracks();
+                setIndexedDbTracks(refreshed);
+              }
+            }
+          }
+        }
+      } finally {
+        setIsScanning(false);
       }
-    });
+    },
+    [appSettings.minTrackDurationSec, appSettings.excludedFolders, t.library.foundTracks]
+  );
+
+  // Automatic scan on first launch
+  useEffect(() => {
+    if (appSettings.autoScanOnStart) {
+      void runAutomaticDeviceScan(true);
+    } else {
+      void loadLocalTracks().then(setIndexedDbTracks);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Initialize VoidAudioEngine once
@@ -185,7 +270,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync AudioSettings & Persistence
+  // Sync AudioSettings & AppSettings
   useEffect(() => {
     engineRef.current?.applySettings(audioSettings);
     saveAudioSettings(audioSettings);
@@ -200,8 +285,10 @@ export default function App() {
   }, [appSettings]);
 
   useEffect(() => {
-    saveLastTrackId(currentTrack.id);
-  }, [currentTrack.id]);
+    if (currentTrack?.id) {
+      saveLastTrackId(currentTrack.id);
+    }
+  }, [currentTrack]);
 
   // Sleep Timer Countdown
   useEffect(() => {
@@ -250,16 +337,18 @@ export default function App() {
       setCurrentTrackId(track.id);
       setCurrentTime(0);
       setDuration(track.duration);
-      await engineRef.current?.loadAndPlay(track, 0);
-      setIsPlaying(true);
-      recordPlay(track.id);
+      const ok = await engineRef.current?.loadAndPlay(track, 0);
+      setIsPlaying(!!ok);
+      if (ok) {
+        recordPlay(track.id);
+      }
     },
     [recordPlay]
   );
 
   const handleNext = useCallback(() => {
     const activeList = queueTracks.length > 0 ? queueTracks : tracks;
-    if (activeList.length === 0) return;
+    if (activeList.length === 0 || !currentTrack) return;
 
     if (isShuffle && activeList.length > 1) {
       const candidates = activeList.filter((tr) => tr.id !== currentTrack.id);
@@ -271,11 +360,11 @@ export default function App() {
     const idx = activeList.findIndex((tr) => tr.id === currentTrack.id);
     const nextIdx = (idx + 1) % activeList.length;
     void playTrack(activeList[nextIdx]);
-  }, [queueTracks, tracks, isShuffle, currentTrack.id, playTrack]);
+  }, [queueTracks, tracks, isShuffle, currentTrack, playTrack]);
 
   const handlePrev = useCallback(() => {
     const activeList = queueTracks.length > 0 ? queueTracks : tracks;
-    if (activeList.length === 0) return;
+    if (activeList.length === 0 || !currentTrack) return;
     if (currentTime > 4) {
       engineRef.current?.seek(0);
       setCurrentTime(0);
@@ -284,9 +373,9 @@ export default function App() {
     const idx = activeList.findIndex((tr) => tr.id === currentTrack.id);
     const prevIdx = (idx - 1 + activeList.length) % activeList.length;
     void playTrack(activeList[prevIdx]);
-  }, [queueTracks, tracks, currentTime, currentTrack.id, playTrack]);
+  }, [queueTracks, tracks, currentTime, currentTrack, playTrack]);
 
-  // Audio Engine Time & End Callbacks
+  // Audio Engine Callbacks
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -301,9 +390,17 @@ export default function App() {
           setIsPlaying(false);
           return;
         }
-        if (repeatMode === 'one') {
+        if (repeatMode === 'one' && currentTrack) {
           void playTrack(currentTrack);
         } else if (repeatMode === 'all' || queueTracks.length > 1) {
+          handleNext();
+        } else {
+          setIsPlaying(false);
+        }
+      },
+      () => {
+        // Skip broken file gracefully if in a queue
+        if (queueTracks.length > 1) {
           handleNext();
         } else {
           setIsPlaying(false);
@@ -313,21 +410,21 @@ export default function App() {
   }, [repeatMode, sleepEndOfTrack, currentTrack, queueTracks.length, playTrack, handleNext]);
 
   const handleTogglePlay = useCallback(async () => {
-    if (!engineRef.current) return;
+    if (!engineRef.current || !currentTrack) return;
     const playing = await engineRef.current.togglePlayPause(currentTrack);
     setIsPlaying(playing);
   }, [currentTrack]);
 
   // MediaSession API (Notification + Lockscreen + Bluetooth Controls)
   useEffect(() => {
-    if (!('mediaSession' in navigator)) return;
+    if (!('mediaSession' in navigator) || !currentTrack) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
         album: currentTrack.album,
         artwork: [
-          { src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' },
+          { src: currentTrack.coverUrl, sizes: '512x512', type: 'image/png' },
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
         ],
       });
@@ -347,8 +444,8 @@ export default function App() {
     }
   }, [currentTrack, isPlaying, handleTogglePlay, handlePrev, handleNext]);
 
-  // Local Audio File / Folder Scanner
-  const handleScanFiles = async (files: FileList) => {
+  // Manual File / Folder Import (and File System Access Directory Picker when available)
+  const handleScanFiles = async (files: FileList | File[], folderHint?: string) => {
     setIsScanning(true);
     setScanStatusText(null);
     try {
@@ -356,28 +453,53 @@ export default function App() {
         files,
         appSettings.minTrackDurationSec,
         appSettings.excludedFolders,
-        probeAudioDuration
+        probeAudioDuration,
+        folderHint
       );
       if (result.imported.length > 0) {
-        setLocalTracks((prev) => [...result.imported, ...prev]);
-        void playTrack(result.imported[0]);
+        setIndexedDbTracks((prev) => [...result.imported, ...prev]);
+        if (!currentTrack) {
+          void playTrack(result.imported[0]);
+        }
       }
-      setScanStatusText(
-        `+${result.imported.length} ${t.library.foundTracks}`
-      );
+      setScanStatusText(`+${result.imported.length} ${t.library.foundTracks}`);
       window.setTimeout(() => setScanStatusText(null), 4000);
     } finally {
       setIsScanning(false);
     }
   };
 
-  const handleRescan = async () => {
-    setIsScanning(true);
-    const loaded = await loadLocalTracks();
-    setLocalTracks(loaded);
-    setIsScanning(false);
-    setScanStatusText(`${loaded.length + BUILT_IN_STUDIO_TRACKS.length} ${t.library.foundTracks}`);
-    window.setTimeout(() => setScanStatusText(null), 3000);
+  const handleScanFolderTrigger = async () => {
+    if (isNativeAndroid()) {
+      await runAutomaticDeviceScan(true);
+      return;
+    }
+
+    const winWithPicker = window as unknown as {
+      showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+    };
+    if (typeof winWithPicker.showDirectoryPicker === 'function') {
+      try {
+        const dirHandle = await winWithPicker.showDirectoryPicker();
+        await saveLinkedDirectoryHandle(dirHandle);
+        setIsScanning(true);
+        const collected = await collectFilesFromDirectoryHandle(
+          dirHandle,
+          appSettings.excludedFolders
+        );
+        await handleScanFiles(
+          collected.map((c) => c.file),
+          dirHandle.name
+        );
+        return;
+      } catch {
+        // User cancelled or browser blocked directory picker inside iframe — fall back to standard folder input
+      } finally {
+        setIsScanning(false);
+      }
+    }
+
+    folderPickerRef.current?.click();
   };
 
   const handleToggleFavorite = (id: string) => {
@@ -390,9 +512,12 @@ export default function App() {
 
   const handleDeleteLocalTrack = async (id: string) => {
     await deleteLocalTrack(id);
-    setLocalTracks((prev) => prev.filter((tr) => tr.id !== id));
+    setIndexedDbTracks((prev) => prev.filter((tr) => tr.id !== id));
+    setNativeTracks((prev) => prev.filter((tr) => tr.id !== id));
     if (currentTrackId === id) {
-      void playTrack(BUILT_IN_STUDIO_TRACKS[0]);
+      setCurrentTrackId(null);
+      engineRef.current?.pause();
+      setIsPlaying(false);
     }
   };
 
@@ -591,7 +716,7 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (5 single-line nav links on desktop) — Zone 3 (1 primary CTA) */}
+      {/* Top Bar Contract */}
       <header
         className="sticky top-0 z-30 h-14 backdrop-blur-md border-b"
         style={{
@@ -637,12 +762,12 @@ export default function App() {
           <div className="shrink-0">
             <button
               type="button"
-              onClick={() => filePickerRef.current?.click()}
+              onClick={() => void handleScanFolderTrigger()}
               className="min-h-[40px] inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0"
               style={{ backgroundColor: activeTheme.accent }}
             >
               <FolderSearch className="w-4 h-4 shrink-0" />
-              <span>{t.library.addAudioFiles}</span>
+              <span>{t.library.scanFolder}</span>
             </button>
           </div>
         </div>
@@ -656,10 +781,14 @@ export default function App() {
             playlists={playlists}
             currentTrack={currentTrack}
             isPlaying={isPlaying}
+            isScanning={isScanning}
             onPlayTrack={(tr) => void playTrack(tr)}
             onTogglePlay={() => void handleTogglePlay()}
-            onOpenFullPlayer={() => setFullPlayerOpen(true)}
-            onScanFolder={() => folderPickerRef.current?.click()}
+            onOpenFullPlayer={() => {
+              if (currentTrack) setFullPlayerOpen(true);
+            }}
+            onAutoScan={() => void runAutomaticDeviceScan(true)}
+            onScanFolder={() => void handleScanFolderTrigger()}
             onImportFiles={() => filePickerRef.current?.click()}
             onOpenPlaylist={(plId) => {
               setActivePlaylistId(plId);
@@ -677,7 +806,7 @@ export default function App() {
           <LibraryView
             tracks={tracks}
             playlists={playlists}
-            currentTrackId={currentTrack.id}
+            currentTrackId={currentTrack?.id ?? null}
             isPlaying={isPlaying}
             isScanning={isScanning}
             scanStatusText={scanStatusText}
@@ -702,9 +831,9 @@ export default function App() {
             onAddToPlaylist={handleAddToPlaylist}
             onDeleteLocalTrack={(id) => void handleDeleteLocalTrack(id)}
             onUpdateTrackMeta={(id, patch) => void handleUpdateTrackMeta(id, patch)}
-            onScanFolder={() => folderPickerRef.current?.click()}
+            onScanFolder={() => void handleScanFolderTrigger()}
             onImportFiles={() => filePickerRef.current?.click()}
-            onRescan={() => void handleRescan()}
+            onRescan={() => void runAutomaticDeviceScan(true)}
           />
         )}
 
@@ -773,85 +902,89 @@ export default function App() {
         )}
       </main>
 
-      {/* Persistent Mini-Player (Docked above bottom nav on mobile, bottom bar on desktop) */}
-      <div
-        className="fixed bottom-14 lg:bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md"
-        style={{
-          backgroundColor: hexToRgba(activeTheme.surface, 0.94),
-          borderColor: 'var(--void-border)',
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setFullPlayerOpen(true)}
-            className="flex-1 flex items-center gap-3 min-w-0 text-start"
-          >
-            <img
-              src={currentTrack.coverUrl}
-              alt={currentTrack.title}
-              referrerPolicy="no-referrer"
-              className={`w-11 h-11 rounded-xl object-cover shrink-0 ${
-                isPlaying && appSettings.playerLayout === 'vinyl' ? 'rounded-full animate-vinyl-spin' : ''
-              }`}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold truncate" style={{ color: activeTheme.text }}>
-                {currentTrack.title}
-              </p>
-              <p className="text-xs truncate" style={{ color: activeTheme.muted }}>
-                {currentTrack.artist}
-              </p>
-            </div>
-          </button>
-
-          <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
-            <button
-              type="button"
-              onClick={() => setEqualizerOpen(true)}
-              aria-label={t.player.equalizer}
-              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl"
-              style={{ color: activeTheme.muted }}
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
-
+      {/* Persistent Mini-Player (Only visible when tracks are present) */}
+      {currentTrack && (
+        <div
+          className="fixed bottom-14 lg:bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md"
+          style={{
+            backgroundColor: hexToRgba(activeTheme.surface, 0.94),
+            borderColor: 'var(--void-border)',
+          }}
+        >
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setFullPlayerOpen(true)}
-              aria-label={t.player.nowPlaying}
-              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl"
-              style={{ color: activeTheme.muted }}
+              className="flex-1 flex items-center gap-3 min-w-0 text-start"
             >
-              <Disc3 className="w-4 h-4" />
+              <img
+                src={currentTrack.coverUrl}
+                alt={currentTrack.title}
+                referrerPolicy="no-referrer"
+                className={`w-11 h-11 rounded-xl object-cover shrink-0 ${
+                  isPlaying && appSettings.playerLayout === 'vinyl'
+                    ? 'rounded-full animate-vinyl-spin'
+                    : ''
+                }`}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold truncate" style={{ color: activeTheme.text }}>
+                  {currentTrack.title}
+                </p>
+                <p className="text-xs truncate" style={{ color: activeTheme.muted }}>
+                  {currentTrack.artist}
+                </p>
+              </div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void handleTogglePlay()}
-              aria-label={isPlaying ? t.common.pause : t.common.play}
-              className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-white"
-              style={{ backgroundColor: activeTheme.accent }}
-            >
-              {isPlaying ? (
-                <Pause className="w-5 h-5 fill-current" />
-              ) : (
-                <Play className="w-5 h-5 fill-current translate-x-0.5" />
-              )}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0" dir="ltr">
+              <button
+                type="button"
+                onClick={() => setEqualizerOpen(true)}
+                aria-label={t.player.equalizer}
+                className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl"
+                style={{ color: activeTheme.muted }}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
 
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Next"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl"
-              style={{ color: activeTheme.text }}
-            >
-              <SkipForward className="w-5 h-5" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setFullPlayerOpen(true)}
+                aria-label={t.player.nowPlaying}
+                className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl"
+                style={{ color: activeTheme.muted }}
+              >
+                <Disc3 className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleTogglePlay()}
+                aria-label={isPlaying ? t.common.pause : t.common.play}
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-white"
+                style={{ backgroundColor: activeTheme.accent }}
+              >
+                {isPlaying ? (
+                  <Pause className="w-5 h-5 fill-current" />
+                ) : (
+                  <Play className="w-5 h-5 fill-current translate-x-0.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleNext}
+                aria-label="Next"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl"
+                style={{ color: activeTheme.text }}
+              >
+                <SkipForward className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* 5-Tab Bottom Navigation Bar on Mobile */}
       <nav
@@ -885,58 +1018,60 @@ export default function App() {
       </nav>
 
       {/* Full-Screen 5-Layout Player Modal */}
-      <FullPlayerModal
-        open={fullPlayerOpen}
-        track={currentTrack}
-        queueTracks={queueTracks}
-        isPlaying={isPlaying}
-        currentTime={currentTime}
-        duration={duration}
-        volume={volume}
-        isShuffle={isShuffle}
-        repeatMode={repeatMode}
-        layout={appSettings.playerLayout}
-        visualizerConfig={appSettings.visualizer}
-        audioSettings={audioSettings}
-        sleepSecondsLeft={sleepSecondsLeft}
-        sleepEndOfTrack={sleepEndOfTrack}
-        getFrequencyData={getFrequencyData}
-        getTimeDomainData={getTimeDomainData}
-        onClose={() => setFullPlayerOpen(false)}
-        onChangeLayout={(layout: PlayerLayoutId) =>
-          setAppSettings((prev) => ({ ...prev, playerLayout: layout }))
-        }
-        onTogglePlay={() => void handleTogglePlay()}
-        onPrev={handlePrev}
-        onNext={handleNext}
-        onSeek={(sec) => {
-          engineRef.current?.seek(sec);
-          setCurrentTime(sec);
-        }}
-        onVolumeChange={setVolume}
-        onToggleShuffle={() => setIsShuffle((s) => !s)}
-        onCycleRepeat={() =>
-          setRepeatMode((prev) => (prev === 'all' ? 'one' : prev === 'one' ? 'off' : 'all'))
-        }
-        onToggleFavorite={handleToggleFavorite}
-        onOpenEqualizer={() => setEqualizerOpen(true)}
-        onSaveLyrics={(id, lyr) => void handleSaveLyrics(id, lyr)}
-        onPlayQueueIndex={(idx) => {
-          const target = queueTracks[idx];
-          if (target) void playTrack(target);
-        }}
-        onRemoveFromQueue={(idx) =>
-          setQueueIds((prev) => prev.filter((_, i) => i !== idx))
-        }
-        onClearQueue={() => setQueueIds([])}
-        onSetSleepTimer={(mins, eot) => {
-          setSleepEndOfTrack(!!eot);
-          setSleepSecondsLeft(mins !== null ? mins * 60 : null);
-        }}
-        onSpeedChange={(spd) =>
-          setAudioSettings((prev) => ({ ...prev, speed: spd }))
-        }
-      />
+      {currentTrack && (
+        <FullPlayerModal
+          open={fullPlayerOpen}
+          track={currentTrack}
+          queueTracks={queueTracks}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          volume={volume}
+          isShuffle={isShuffle}
+          repeatMode={repeatMode}
+          layout={appSettings.playerLayout}
+          visualizerConfig={appSettings.visualizer}
+          audioSettings={audioSettings}
+          sleepSecondsLeft={sleepSecondsLeft}
+          sleepEndOfTrack={sleepEndOfTrack}
+          getFrequencyData={getFrequencyData}
+          getTimeDomainData={getTimeDomainData}
+          onClose={() => setFullPlayerOpen(false)}
+          onChangeLayout={(layout: PlayerLayoutId) =>
+            setAppSettings((prev) => ({ ...prev, playerLayout: layout }))
+          }
+          onTogglePlay={() => void handleTogglePlay()}
+          onPrev={handlePrev}
+          onNext={handleNext}
+          onSeek={(sec) => {
+            engineRef.current?.seek(sec);
+            setCurrentTime(sec);
+          }}
+          onVolumeChange={setVolume}
+          onToggleShuffle={() => setIsShuffle((s) => !s)}
+          onCycleRepeat={() =>
+            setRepeatMode((prev) => (prev === 'all' ? 'one' : prev === 'one' ? 'off' : 'all'))
+          }
+          onToggleFavorite={handleToggleFavorite}
+          onOpenEqualizer={() => setEqualizerOpen(true)}
+          onSaveLyrics={(id, lyr) => void handleSaveLyrics(id, lyr)}
+          onPlayQueueIndex={(idx) => {
+            const target = queueTracks[idx];
+            if (target) void playTrack(target);
+          }}
+          onRemoveFromQueue={(idx) =>
+            setQueueIds((prev) => prev.filter((_, i) => i !== idx))
+          }
+          onClearQueue={() => setQueueIds([])}
+          onSetSleepTimer={(mins, eot) => {
+            setSleepEndOfTrack(!!eot);
+            setSleepSecondsLeft(mins !== null ? mins * 60 : null);
+          }}
+          onSpeedChange={(spd) =>
+            setAudioSettings((prev) => ({ ...prev, speed: spd }))
+          }
+        />
+      )}
 
       {/* Professional 10-Band Equalizer & DSP Studio Modal */}
       <EqualizerModal

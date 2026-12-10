@@ -1,22 +1,22 @@
 import { EQ_BAND_FREQS } from '../data/presetsAndTracks';
-import { AudioSettingsState, PhonkPattern, Track } from '../types/void';
+import { AudioSettingsState, Track } from '../types/void';
+import { convertNativeFileSrc } from '../utils/androidScanner';
 import { getLocalTrackBlob } from '../utils/voidDb';
 
 type TimeCallback = (currentTime: number, duration: number) => void;
 type EndCallback = () => void;
+type ErrorCallback = (message: string) => void;
 
 export class VoidAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private crossfadeGain: GainNode | null = null;
-  private synthBus: GainNode | null = null;
   private mediaBus: GainNode | null = null;
 
   private bassFilter: BiquadFilterNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
   private shaper: WaveShaperNode | null = null;
 
-  // Virtualizer (Haas micro-delay + wet stereo width)
   private virtualizerDry: GainNode | null = null;
   private virtualizerWet: GainNode | null = null;
   private splitter: ChannelSplitterNode | null = null;
@@ -24,12 +24,10 @@ export class VoidAudioEngine {
   private delayL: DelayNode | null = null;
   private delayR: DelayNode | null = null;
 
-  // Convolver Reverb
   private reverbDry: GainNode | null = null;
   private reverbWet: GainNode | null = null;
   private convolver: ConvolverNode | null = null;
 
-  // Balance & Normalization Limiter & Analyser
   private panner: StereoPannerNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private limiterBypassDry: GainNode | null = null;
@@ -40,25 +38,23 @@ export class VoidAudioEngine {
   private mediaSource: MediaElementAudioSourceNode | null = null;
   private activeObjectUrl: string | null = null;
 
-  private noiseBuffer: AudioBuffer | null = null;
   private currentTrack: Track | null = null;
   private audioSettings: AudioSettingsState | null = null;
-
   private isPlayingState = false;
-  private synthStep = 0;
-  private nextNoteTime = 0;
-  private schedulerTimer: number | null = null;
-  private progressTimer: number | null = null;
-  private synthElapsed = 0;
-  private lastTickPerf = 0;
   private volume = 0.88;
 
   private onTimeUpdate: TimeCallback | null = null;
   private onTrackEnded: EndCallback | null = null;
+  private onPlaybackError: ErrorCallback | null = null;
 
-  public setCallbacks(onTimeUpdate: TimeCallback, onTrackEnded: EndCallback) {
+  public setCallbacks(
+    onTimeUpdate: TimeCallback,
+    onTrackEnded: EndCallback,
+    onPlaybackError?: ErrorCallback
+  ) {
     this.onTimeUpdate = onTimeUpdate;
     this.onTrackEnded = onTrackEnded;
+    this.onPlaybackError = onPlaybackError ?? null;
   }
 
   private ensureContext() {
@@ -70,7 +66,6 @@ export class VoidAudioEngine {
     const ctx = new AudioCtx();
     this.ctx = ctx;
 
-    this.synthBus = ctx.createGain();
     this.mediaBus = ctx.createGain();
     this.crossfadeGain = ctx.createGain();
     this.crossfadeGain.gain.value = 1.0;
@@ -144,7 +139,6 @@ export class VoidAudioEngine {
     this.analyser.smoothingTimeConstant = 0.78;
 
     // Signal Routing Graph
-    this.synthBus.connect(this.bassFilter);
     this.mediaBus.connect(this.bassFilter);
 
     let chain: AudioNode = this.bassFilter;
@@ -178,7 +172,6 @@ export class VoidAudioEngine {
 
     // Panner -> Limiter -> Crossfade -> Master -> Analyser -> Destination
     postVerb.connect(this.panner);
-
     this.panner.connect(this.compressor);
     this.compressor.connect(this.limiterWet);
     this.panner.connect(this.limiterBypassDry);
@@ -190,28 +183,27 @@ export class VoidAudioEngine {
     this.masterGain.connect(this.analyser);
     this.analyser.connect(ctx.destination);
 
-    // Generate crisp noise buffer
-    const noiseLen = ctx.sampleRate * 1.0;
-    this.noiseBuffer = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
-    const data = this.noiseBuffer.getChannelData(0);
-    for (let i = 0; i < noiseLen; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    // HTMLAudioElement for local files
     const audioEl = new Audio();
     audioEl.crossOrigin = 'anonymous';
+    audioEl.preload = 'auto';
+
     audioEl.addEventListener('ended', () => {
       this.isPlayingState = false;
       this.onTrackEnded?.();
     });
+
     audioEl.addEventListener('timeupdate', () => {
-      if (this.currentTrack?.isLocal && this.audioEl) {
+      if (this.currentTrack && this.audioEl) {
         this.onTimeUpdate?.(
           this.audioEl.currentTime,
-          this.audioEl.duration || this.currentTrack.duration
+          Number.isFinite(this.audioEl.duration) ? this.audioEl.duration : this.currentTrack.duration
         );
       }
+    });
+
+    audioEl.addEventListener('error', () => {
+      this.isPlayingState = false;
+      this.onPlaybackError?.('Unable to decode or access this audio file.');
     });
 
     this.mediaSource = ctx.createMediaElementSource(audioEl);
@@ -255,14 +247,12 @@ export class VoidAudioEngine {
 
     const now = this.ctx.currentTime;
     if (this.bassFilter) {
-      const bassGain = s.bassBoostEnabled ? s.bassBoost : 0;
-      this.bassFilter.gain.setTargetAtTime(bassGain, now, 0.03);
+      this.bassFilter.gain.setTargetAtTime(s.bassBoostEnabled ? s.bassBoost : 0, now, 0.03);
     }
 
     if (this.eqFilters.length === 10) {
       this.eqFilters.forEach((f, idx) => {
-        const val = s.eqEnabled ? s.eqBands[idx] ?? 0 : 0;
-        f.gain.setTargetAtTime(val, now, 0.03);
+        f.gain.setTargetAtTime(s.eqEnabled ? (s.eqBands[idx] ?? 0) : 0, now, 0.03);
       });
     }
 
@@ -321,9 +311,10 @@ export class VoidAudioEngine {
     return true;
   }
 
-  public async loadAndPlay(track: Track, startAt = 0): Promise<void> {
+  public async loadAndPlay(track: Track, startAt = 0): Promise<boolean> {
     this.ensureContext();
-    if (!this.ctx) return;
+    if (!this.ctx || !this.audioEl) return false;
+
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
@@ -336,305 +327,96 @@ export class VoidAudioEngine {
       this.crossfadeGain.gain.linearRampToValueAtTime(1.0, now + Math.min(fadeSec, 2.5));
     }
 
-    this.stopInternal();
+    this.audioEl.pause();
+    this.isPlayingState = false;
     this.currentTrack = track;
 
-    if (track.isLocal) {
+    if (this.activeObjectUrl) {
+      URL.revokeObjectURL(this.activeObjectUrl);
+      this.activeObjectUrl = null;
+    }
+
+    let srcUrl: string | null = null;
+    if (track.filePath) {
+      srcUrl = convertNativeFileSrc(track.filePath);
+    } else {
       const blob = await getLocalTrackBlob(track.id);
-      if (!blob || !this.audioEl) return;
-      if (this.activeObjectUrl) {
-        URL.revokeObjectURL(this.activeObjectUrl);
+      if (blob) {
+        this.activeObjectUrl = URL.createObjectURL(blob);
+        srcUrl = this.activeObjectUrl;
       }
-      this.activeObjectUrl = URL.createObjectURL(blob);
-      this.audioEl.src = this.activeObjectUrl;
-      this.audioEl.playbackRate = this.audioSettings?.speed ?? 1.0;
-      const elWithPitch = this.audioEl as HTMLAudioElement & {
-        preservesPitch?: boolean;
-        webkitPreservesPitch?: boolean;
-      };
-      const preserve = this.audioSettings?.preservePitch ?? false;
-      elWithPitch.preservesPitch = preserve;
-      elWithPitch.webkitPreservesPitch = preserve;
-      this.audioEl.currentTime = startAt;
+    }
+
+    if (!srcUrl) {
+      this.onPlaybackError?.('Audio file not found on device.');
+      return false;
+    }
+
+    this.audioEl.src = srcUrl;
+    this.audioEl.playbackRate = this.audioSettings?.speed ?? 1.0;
+    const elWithPitch = this.audioEl as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    const preserve = this.audioSettings?.preservePitch ?? false;
+    elWithPitch.preservesPitch = preserve;
+    elWithPitch.webkitPreservesPitch = preserve;
+    this.audioEl.currentTime = startAt;
+
+    try {
       await this.audioEl.play();
       this.isPlayingState = true;
-    } else {
-      this.synthElapsed = startAt;
-      this.synthStep = Math.floor(startAt * ((track.pattern?.bpm || 140) / 60) * 4) % 16;
-      this.startSynthLoop();
-      this.isPlayingState = true;
+      return true;
+    } catch {
+      this.isPlayingState = false;
+      return false;
     }
   }
 
   public async togglePlayPause(track: Track): Promise<boolean> {
     this.ensureContext();
-    if (!this.ctx) return false;
+    if (!this.ctx || !this.audioEl) return false;
+
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
 
     if (!this.currentTrack || this.currentTrack.id !== track.id) {
-      await this.loadAndPlay(track, 0);
-      return true;
+      return this.loadAndPlay(track, 0);
     }
 
     if (this.isPlayingState) {
       this.pause();
       return false;
     } else {
-      await this.resume();
-      return true;
+      try {
+        await this.audioEl.play();
+        this.isPlayingState = true;
+        return true;
+      } catch {
+        this.isPlayingState = false;
+        return false;
+      }
     }
   }
 
   public pause() {
     this.isPlayingState = false;
-    if (this.currentTrack?.isLocal && this.audioEl) {
-      this.audioEl.pause();
-    } else {
-      this.stopTimers();
-    }
-  }
-
-  public async resume() {
-    if (!this.currentTrack) return;
-    this.ensureContext();
-    if (this.ctx && this.ctx.state === 'suspended') {
-      await this.ctx.resume();
-    }
-
-    if (this.currentTrack.isLocal && this.audioEl) {
-      await this.audioEl.play();
-      this.isPlayingState = true;
-    } else {
-      this.startSynthLoop();
-      this.isPlayingState = true;
-    }
+    this.audioEl?.pause();
   }
 
   public seek(seconds: number) {
-    if (!this.currentTrack) return;
-    const clamped = Math.max(0, Math.min(seconds, this.currentTrack.duration));
-    if (this.currentTrack.isLocal && this.audioEl) {
-      this.audioEl.currentTime = clamped;
-    } else {
-      this.synthElapsed = clamped;
-      this.synthStep =
-        Math.floor(clamped * ((this.currentTrack.pattern?.bpm || 140) / 60) * 4) % 16;
-      this.onTimeUpdate?.(this.synthElapsed, this.currentTrack.duration);
-    }
-  }
-
-  private stopInternal() {
-    this.stopTimers();
-    if (this.audioEl) {
-      this.audioEl.pause();
-    }
-    this.isPlayingState = false;
-  }
-
-  private stopTimers() {
-    if (this.schedulerTimer !== null) {
-      window.clearInterval(this.schedulerTimer);
-      this.schedulerTimer = null;
-    }
-    if (this.progressTimer !== null) {
-      window.clearInterval(this.progressTimer);
-      this.progressTimer = null;
-    }
-  }
-
-  private startSynthLoop() {
-    if (!this.ctx) return;
-    this.stopTimers();
-    this.nextNoteTime = this.ctx.currentTime + 0.04;
-    this.lastTickPerf = performance.now();
-
-    this.schedulerTimer = window.setInterval(() => {
-      if (!this.ctx || !this.currentTrack?.pattern || !this.isPlayingState) return;
-      const speed = this.audioSettings?.speed ?? 1.0;
-      const effectiveBpm = this.currentTrack.pattern.bpm * speed;
-      const stepDuration = 60 / effectiveBpm / 4;
-
-      while (this.nextNoteTime < this.ctx.currentTime + 0.11) {
-        this.scheduleStep(this.currentTrack.pattern, this.synthStep, this.nextNoteTime, speed);
-        this.nextNoteTime += stepDuration;
-        this.synthStep = (this.synthStep + 1) % 16;
-      }
-    }, 25);
-
-    this.progressTimer = window.setInterval(() => {
-      if (!this.currentTrack || !this.isPlayingState) return;
-      const now = performance.now();
-      const dt = (now - this.lastTickPerf) / 1000;
-      this.lastTickPerf = now;
-      const speed = this.audioSettings?.speed ?? 1.0;
-      this.synthElapsed += dt * speed;
-
-      if (this.synthElapsed >= this.currentTrack.duration) {
-        this.synthElapsed = this.currentTrack.duration;
-        this.onTimeUpdate?.(this.synthElapsed, this.currentTrack.duration);
-        this.stopInternal();
-        this.onTrackEnded?.();
-        return;
-      }
-
-      this.onTimeUpdate?.(this.synthElapsed, this.currentTrack.duration);
-    }, 100);
-  }
-
-  private scheduleStep(pattern: PhonkPattern, step: number, time: number, speed: number) {
-    if (!this.ctx || !this.synthBus) return;
-    const preserve = this.audioSettings?.preservePitch ?? false;
-    const pitchFactor = preserve ? 1.0 : Math.pow(speed, 0.72);
-
-    if (pattern.kickSteps[step]) this.triggerKick(time, pitchFactor);
-    const snare = pattern.snareSteps[step];
-    if (snare) this.triggerSnare(time, snare === 2);
-    const hat = pattern.hatSteps[step];
-    if (hat) {
-      if (hat === 2) {
-        const stepSec = 60 / (pattern.bpm * speed) / 4;
-        this.triggerHat(time, false, 0.22);
-        this.triggerHat(time + stepSec * 0.5, false, 0.16);
-      } else {
-        this.triggerHat(time, hat === 3, 0.24);
-      }
-    }
-    const bassFreq = pattern.bassSteps[step];
-    if (bassFreq > 0) this.trigger808Bass(time, bassFreq * pitchFactor, pattern.drive);
-    const cowbellFreq = pattern.cowbellSteps[step];
-    if (cowbellFreq > 0)
-      this.triggerCowbell(time, cowbellFreq * pitchFactor, pattern.cowbellTone);
-  }
-
-  private triggerKick(time: number, pitchFactor: number) {
-    if (!this.ctx || !this.synthBus) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(145 * pitchFactor, time);
-    osc.frequency.exponentialRampToValueAtTime(42 * pitchFactor, time + 0.11);
-    gain.gain.setValueAtTime(0.95, time);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
-    osc.connect(gain);
-    gain.connect(this.synthBus);
-    osc.start(time);
-    osc.stop(time + 0.3);
-  }
-
-  private trigger808Bass(time: number, freq: number, drive: number) {
-    if (!this.ctx || !this.synthBus) return;
-    const osc = this.ctx.createOscillator();
-    const sub = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    const clip = this.ctx.createWaveShaper();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq * 1.12, time);
-    osc.frequency.exponentialRampToValueAtTime(freq, time + 0.045);
-
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(freq, time);
-    clip.curve = this.makeSaturationCurve(drive);
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.68, time + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.48);
-
-    osc.connect(clip);
-    sub.connect(clip);
-    clip.connect(gain);
-    gain.connect(this.synthBus);
-    osc.start(time);
-    sub.start(time);
-    osc.stop(time + 0.5);
-    sub.stop(time + 0.5);
-  }
-
-  private triggerCowbell(time: number, freq: number, tone: 'classic' | 'dark' | 'metallic') {
-    if (!this.ctx || !this.synthBus) return;
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const bp = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    const ratio = tone === 'metallic' ? 1.515 : tone === 'dark' ? 1.44 : 1.481;
-    osc1.type = 'square';
-    osc2.type = tone === 'dark' ? 'triangle' : 'square';
-    osc1.frequency.setValueAtTime(freq, time);
-    osc2.frequency.setValueAtTime(freq * ratio, time);
-
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(tone === 'dark' ? freq * 1.7 : freq * 2.1, time);
-    bp.Q.value = tone === 'metallic' ? 3.4 : 2.3;
-
-    gain.gain.setValueAtTime(0.34, time);
-    gain.gain.exponentialRampToValueAtTime(0.045, time + 0.075);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.25);
-
-    osc1.connect(bp);
-    osc2.connect(bp);
-    bp.connect(gain);
-    gain.connect(this.synthBus);
-    osc1.start(time);
-    osc2.start(time);
-    osc1.stop(time + 0.27);
-    osc2.stop(time + 0.27);
-  }
-
-  private triggerSnare(time: number, layeredClap: boolean) {
-    if (!this.ctx || !this.synthBus || !this.noiseBuffer) return;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(layeredClap ? 1250 : 950, time);
-
-    const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(layeredClap ? 0.5 : 0.38, time);
-    nGain.gain.exponentialRampToValueAtTime(0.001, time + (layeredClap ? 0.19 : 0.14));
-
-    noise.connect(hp);
-    hp.connect(nGain);
-    nGain.connect(this.synthBus);
-    noise.start(time);
-    noise.stop(time + 0.2);
-
-    const body = this.ctx.createOscillator();
-    const bGain = this.ctx.createGain();
-    body.type = 'triangle';
-    body.frequency.setValueAtTime(185, time);
-    body.frequency.exponentialRampToValueAtTime(92, time + 0.08);
-    bGain.gain.setValueAtTime(0.32, time);
-    bGain.gain.exponentialRampToValueAtTime(0.001, time + 0.1);
-    body.connect(bGain);
-    bGain.connect(this.synthBus);
-    body.start(time);
-    body.stop(time + 0.11);
-  }
-
-  private triggerHat(time: number, isOpen: boolean, level: number) {
-    if (!this.ctx || !this.synthBus || !this.noiseBuffer) return;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(6800, time);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(level, time);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + (isOpen ? 0.22 : 0.045));
-
-    noise.connect(hp);
-    hp.connect(gain);
-    gain.connect(this.synthBus);
-    noise.start(time);
-    noise.stop(time + (isOpen ? 0.24 : 0.055));
+    if (!this.currentTrack || !this.audioEl) return;
+    const maxDur = Number.isFinite(this.audioEl.duration)
+      ? this.audioEl.duration
+      : this.currentTrack.duration;
+    const clamped = Math.max(0, Math.min(seconds, maxDur));
+    this.audioEl.currentTime = clamped;
+    this.onTimeUpdate?.(clamped, maxDur);
   }
 
   public dispose() {
-    this.stopInternal();
+    this.audioEl?.pause();
     if (this.activeObjectUrl) {
       URL.revokeObjectURL(this.activeObjectUrl);
     }
