@@ -1,0 +1,10 @@
+{
+  "appId": "com.voidmusic.player",
+  "appName": "VOID MUSIC",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#050505",
+    "allowMixedContent": true
+  }
+}
