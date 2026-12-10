@@ -51,14 +51,16 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Inject native Android MediaStore scanner & MainActivity
+      - name: Inject native Android MediaStore scanner, Playback Service & MainActivity
         run: |
           JAVA_DIR="android/app/src/main/java/com/voidmusic/player"
           mkdir -p "$JAVA_DIR"
           cp native-android/VoidMediaScannerPlugin.java "$JAVA_DIR/VoidMediaScannerPlugin.java"
+          cp native-android/VoidPlaybackService.java "$JAVA_DIR/VoidPlaybackService.java"
+          cp native-android/VoidNativeAudioPlugin.java "$JAVA_DIR/VoidNativeAudioPlugin.java"
           cp native-android/MainActivity.java "$JAVA_DIR/MainActivity.java"
 
-      - name: Configure Android audio & media permissions
+      - name: Configure Android audio, notification permissions & background service
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
@@ -69,6 +71,7 @@ jobs:
               const perms = [
                 "android.permission.READ_MEDIA_AUDIO",
                 "android.permission.READ_EXTERNAL_STORAGE",
+                "android.permission.POST_NOTIFICATIONS",
                 "android.permission.FOREGROUND_SERVICE",
                 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
                 "android.permission.WAKE_LOCK",
@@ -81,6 +84,10 @@ jobs:
               }
               if (!xml.includes("requestLegacyExternalStorage")) {
                 xml = xml.replace("<application", `<application android:requestLegacyExternalStorage="true"`);
+              }
+              if (!xml.includes("com.voidmusic.player.VoidPlaybackService")) {
+                const serviceXml = `        <service\n            android:name="com.voidmusic.player.VoidPlaybackService"\n            android:enabled="true"\n            android:exported="false"\n            android:foregroundServiceType="mediaPlayback" />\n`;
+                xml = xml.replace("</application>", `${serviceXml}    </application>`);
               }
               fs.writeFileSync(p, xml);
             '

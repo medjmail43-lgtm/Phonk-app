@@ -27,6 +27,7 @@ const KEYS = {
   trackMetaOverrides: 'void_track_meta_v2',
   playStats: 'void_play_stats_v2',
   lastTrackId: 'void_last_track_v2',
+  cachedNativeTracks: 'void_cached_native_tracks_v1',
 };
 
 export interface StoredLocalTrackRecord {
@@ -428,6 +429,11 @@ export const savePlayStats = (s: Record<string, PlayStat>) => writeJson(KEYS.pla
 
 export const loadLastTrackId = (): string | null => readJson<string | null>(KEYS.lastTrackId, null);
 export const saveLastTrackId = (id: string | null) => writeJson(KEYS.lastTrackId, id);
+
+export const loadCachedNativeTracks = (): Track[] =>
+  readJson<Track[]>(KEYS.cachedNativeTracks, []);
+export const saveCachedNativeTracks = (tracks: Track[]) =>
+  writeJson(KEYS.cachedNativeTracks, tracks);
 
 export function exportFullBackupJson(): string {
   return JSON.stringify(

@@ -84,6 +84,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
   const [editForm, setEditForm] = useState({ title: '', artist: '', album: '', genre: '', coverUrl: '' });
   const [playlistPickerIds, setPlaylistPickerIds] = useState<string[] | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(100);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const subTabs: { id: LibrarySubTab; label: string }[] = [
@@ -269,14 +270,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       )}
 
       {/* Sub-Tabs Strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar void-h-scroll pb-1">
         {subTabs.map((tab) => {
           const active = subTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => onChangeSubTab(tab.id, null)}
+              onClick={() => {
+                setVisibleLimit(100);
+                onChangeSubTab(tab.id, null);
+              }}
               className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
               style={{
                 backgroundColor: active ? activeTheme.accent : activeTheme.surface,
@@ -448,6 +452,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   src={grp.cover}
                   alt={grp.name}
                   referrerPolicy="no-referrer"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full aspect-square rounded-xl object-cover mb-2.5"
                 />
               )}
@@ -503,7 +509,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {displayedTracks.map((tr) => {
+          {displayedTracks.slice(0, visibleLimit).map((tr) => {
             const isActive = tr.id === currentTrackId;
             const isSelected = selectedIds.includes(tr.id);
             const menuOpen = menuTrackId === tr.id;
@@ -511,7 +517,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             return (
               <div
                 key={tr.id}
-                className="relative flex items-center gap-3 rounded-2xl p-2.5 transition-colors"
+                className="track-row-perf relative flex items-center gap-3 rounded-2xl p-2.5 transition-colors"
                 style={{
                   backgroundColor: isActive
                     ? hexToRgba(activeTheme.accent, 0.14)
@@ -540,6 +546,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       src={tr.coverUrl}
                       alt={tr.title}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     {isActive && (
@@ -664,6 +672,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </div>
             );
           })}
+          {displayedTracks.length > visibleLimit && (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((v) => v + 100)}
+              className="mt-2 min-h-[44px] w-full rounded-2xl text-xs font-semibold font-mono"
+              style={{
+                backgroundColor: activeTheme.surface2,
+                color: activeTheme.accent,
+                border: '1px solid var(--void-border)',
+              }}
+            >
+              +{Math.min(100, displayedTracks.length - visibleLimit)} ({visibleLimit} / {displayedTracks.length})
+            </button>
+          )}
         </div>
       )}
 

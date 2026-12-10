@@ -62,6 +62,8 @@ export interface Track {
   mimeType?: string;
   fileSize?: number;
   filePath?: string;
+  coverPath?: string;
+  albumId?: string;
   source?: 'android' | 'indexeddb' | 'handle';
 }
 

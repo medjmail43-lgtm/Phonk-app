@@ -25,8 +25,10 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -35,6 +37,13 @@ import java.util.concurrent.Executors;
     permissions = {
         @Permission(
             alias = "mediaAudio",
+            strings = {
+                Manifest.permission.READ_MEDIA_AUDIO,
+                Manifest.permission.POST_NOTIFICATIONS
+            }
+        ),
+        @Permission(
+            alias = "mediaAudioOnly",
             strings = { Manifest.permission.READ_MEDIA_AUDIO }
         ),
         @Permission(
@@ -45,15 +54,16 @@ import java.util.concurrent.Executors;
 )
 public class VoidMediaScannerPlugin extends Plugin {
 
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService coverExecutor = Executors.newSingleThreadExecutor();
 
-    private String getActiveAlias() {
-        return Build.VERSION.SDK_INT >= 33 ? "mediaAudio" : "legacyStorage";
+    private String getAudioAlias() {
+        return Build.VERSION.SDK_INT >= 33 ? "mediaAudioOnly" : "legacyStorage";
     }
 
     @PluginMethod
     public void checkAudioPermission(PluginCall call) {
-        boolean granted = getPermissionState(getActiveAlias()) == PermissionState.GRANTED;
+        boolean granted = getPermissionState(getAudioAlias()) == PermissionState.GRANTED;
         JSObject ret = new JSObject();
         ret.put("granted", granted);
         call.resolve(ret);
@@ -61,19 +71,20 @@ public class VoidMediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void requestAudioPermission(PluginCall call) {
-        String alias = getActiveAlias();
-        if (getPermissionState(alias) == PermissionState.GRANTED) {
+        String audioAlias = getAudioAlias();
+        if (getPermissionState(audioAlias) == PermissionState.GRANTED) {
             JSObject ret = new JSObject();
             ret.put("granted", true);
             call.resolve(ret);
             return;
         }
-        requestPermissionForAlias(alias, call, "audioPermissionCallback");
+        String requestAlias = Build.VERSION.SDK_INT >= 33 ? "mediaAudio" : "legacyStorage";
+        requestPermissionForAlias(requestAlias, call, "audioPermissionCallback");
     }
 
     @PermissionCallback
     private void audioPermissionCallback(PluginCall call) {
-        boolean granted = getPermissionState(getActiveAlias()) == PermissionState.GRANTED;
+        boolean granted = getPermissionState(getAudioAlias()) == PermissionState.GRANTED;
         JSObject ret = new JSObject();
         ret.put("granted", granted);
         call.resolve(ret);
@@ -81,7 +92,7 @@ public class VoidMediaScannerPlugin extends Plugin {
 
     @PluginMethod
     public void scanAudio(PluginCall call) {
-        if (getPermissionState(getActiveAlias()) != PermissionState.GRANTED) {
+        if (getPermissionState(getAudioAlias()) != PermissionState.GRANTED) {
             call.reject("AUDIO_PERMISSION_DENIED");
             return;
         }
@@ -101,8 +112,9 @@ public class VoidMediaScannerPlugin extends Plugin {
             }
         }
 
-        executor.execute(() -> {
+        scanExecutor.execute(() -> {
             JSArray tracks = new JSArray();
+            Map<Long, String> pendingCovers = new HashMap<>();
             ContentResolver resolver = getContext().getContentResolver();
             File coverDir = new File(getContext().getCacheDir(), "void_covers");
             if (!coverDir.exists()) {
@@ -110,20 +122,20 @@ public class VoidMediaScannerPlugin extends Plugin {
             }
 
             Uri collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-            List<String> projectionList = new ArrayList<>();
-            projectionList.add(MediaStore.Audio.Media._ID);
-            projectionList.add(MediaStore.Audio.Media.TITLE);
-            projectionList.add(MediaStore.Audio.Media.ARTIST);
-            projectionList.add(MediaStore.Audio.Media.ALBUM);
-            projectionList.add(MediaStore.Audio.Media.ALBUM_ID);
-            projectionList.add(MediaStore.Audio.Media.DURATION);
-            projectionList.add(MediaStore.Audio.Media.DATA);
-            projectionList.add(MediaStore.Audio.Media.SIZE);
-            projectionList.add(MediaStore.Audio.Media.MIME_TYPE);
-            projectionList.add(MediaStore.Audio.Media.DATE_ADDED);
-            projectionList.add(MediaStore.Audio.Media.IS_MUSIC);
+            String[] projection = new String[] {
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.ALBUM_ID,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.MIME_TYPE,
+                MediaStore.Audio.Media.DATE_ADDED,
+                MediaStore.Audio.Media.IS_MUSIC
+            };
 
-            String[] projection = projectionList.toArray(new String[0]);
             String selection = MediaStore.Audio.Media.IS_MUSIC + " != 0";
             String sortOrder = MediaStore.Audio.Media.DATE_ADDED + " DESC";
 
@@ -144,19 +156,24 @@ public class VoidMediaScannerPlugin extends Plugin {
                         String filePath = cursor.getString(dataCol);
                         if (filePath == null || filePath.isEmpty()) continue;
 
-                        File audioFile = new File(filePath);
-                        if (!audioFile.exists() || !audioFile.canRead()) continue;
-
                         long durationMs = cursor.getLong(durCol);
                         int durationSec = (int) Math.max(0, durationMs / 1000L);
                         if (durationSec < minDurationSec) continue;
 
-                        File parentDir = audioFile.getParentFile();
-                        String folderName = parentDir != null ? parentDir.getName() : "Music";
+                        int lastSlash = filePath.lastIndexOf('/');
+                        String folderName = "Music";
+                        if (lastSlash > 0) {
+                            int prevSlash = filePath.lastIndexOf('/', lastSlash - 1);
+                            if (prevSlash >= 0) {
+                                folderName = filePath.substring(prevSlash + 1, lastSlash);
+                            }
+                        }
+
                         String folderLower = folderName.toLowerCase(Locale.ROOT);
+                        String pathLower = filePath.toLowerCase(Locale.ROOT);
                         boolean excluded = false;
                         for (String ex : excludedFolders) {
-                            if (folderLower.contains(ex) || filePath.toLowerCase(Locale.ROOT).contains("/" + ex + "/")) {
+                            if (folderLower.contains(ex) || pathLower.contains("/" + ex + "/")) {
                                 excluded = true;
                                 break;
                             }
@@ -173,7 +190,7 @@ public class VoidMediaScannerPlugin extends Plugin {
                         long dateAdded = cursor.getLong(dateCol) * 1000L;
 
                         if (title == null || title.trim().isEmpty()) {
-                            String fname = audioFile.getName();
+                            String fname = lastSlash >= 0 ? filePath.substring(lastSlash + 1) : filePath;
                             int dot = fname.lastIndexOf('.');
                             title = dot > 0 ? fname.substring(0, dot) : fname;
                         }
@@ -184,11 +201,18 @@ public class VoidMediaScannerPlugin extends Plugin {
                             album = folderName;
                         }
 
-                        String coverPath = resolveAlbumCover(coverDir, albumId, filePath);
-                        String lrcLyrics = readSidecarLrc(filePath);
+                        // Instant O(1) cache lookup without blocking scan on MediaMetadataRetriever
+                        File cachedCover = new File(coverDir, "alb_" + albumId + ".jpg");
+                        String coverPath = cachedCover.exists() && cachedCover.length() > 0
+                            ? cachedCover.getAbsolutePath()
+                            : "";
+                        if (coverPath.isEmpty() && !pendingCovers.containsKey(albumId)) {
+                            pendingCovers.put(albumId, filePath);
+                        }
 
                         JSObject obj = new JSObject();
                         obj.put("id", "ms-" + mediaId);
+                        obj.put("albumId", String.valueOf(albumId));
                         obj.put("title", title.trim());
                         obj.put("artist", artist.trim());
                         obj.put("album", album.trim());
@@ -200,9 +224,6 @@ public class VoidMediaScannerPlugin extends Plugin {
                         obj.put("addedAt", dateAdded > 0 ? dateAdded : System.currentTimeMillis());
                         obj.put("fileSize", size);
                         obj.put("mimeType", mime != null ? mime : "audio/mpeg");
-                        if (lrcLyrics != null) {
-                            obj.put("lyrics", lrcLyrics);
-                        }
                         tracks.put(obj);
                     }
                 }
@@ -214,55 +235,89 @@ public class VoidMediaScannerPlugin extends Plugin {
             JSObject result = new JSObject();
             result.put("tracks", tracks);
             call.resolve(result);
+
+            // Extract missing album covers asynchronously in background without blocking UI
+            if (!pendingCovers.isEmpty()) {
+                extractCoversInBackground(coverDir, pendingCovers);
+            }
         });
     }
 
-    private String resolveAlbumCover(File coverDir, long albumId, String audioFilePath) {
-        File cached = new File(coverDir, "alb_" + albumId + ".jpg");
-        if (cached.exists() && cached.length() > 0) {
-            return cached.getAbsolutePath();
-        }
-        MediaMetadataRetriever mmr = new MediaMetadataRetriever();
-        try {
-            mmr.setDataSource(audioFilePath);
-            byte[] art = mmr.getEmbeddedPicture();
-            if (art != null && art.length > 0) {
-                try (FileOutputStream fos = new FileOutputStream(cached)) {
-                    fos.write(art);
+    private void extractCoversInBackground(File coverDir, Map<Long, String> pendingCovers) {
+        coverExecutor.execute(() -> {
+            JSObject batch = new JSObject();
+            int count = 0;
+            for (Map.Entry<Long, String> entry : pendingCovers.entrySet()) {
+                long albumId = entry.getKey();
+                String audioPath = entry.getValue();
+                File target = new File(coverDir, "alb_" + albumId + ".jpg");
+                if (target.exists() && target.length() > 0) continue;
+
+                MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                try {
+                    mmr.setDataSource(audioPath);
+                    byte[] art = mmr.getEmbeddedPicture();
+                    if (art != null && art.length > 0) {
+                        try (FileOutputStream fos = new FileOutputStream(target)) {
+                            fos.write(art);
+                        }
+                        batch.put(String.valueOf(albumId), target.getAbsolutePath());
+                        count++;
+                        if (count >= 12) {
+                            JSObject ev = new JSObject();
+                            ev.put("covers", batch);
+                            notifyListeners("coversUpdated", ev);
+                            batch = new JSObject();
+                            count = 0;
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        mmr.release();
+                    } catch (Exception ignored) {
+                    }
                 }
-                return cached.getAbsolutePath();
             }
-        } catch (Exception ignored) {
-        } finally {
-            try {
-                mmr.release();
-            } catch (Exception ignored) {
+            if (count > 0) {
+                JSObject ev = new JSObject();
+                ev.put("covers", batch);
+                notifyListeners("coversUpdated", ev);
             }
-        }
-        return "";
+        });
     }
 
-    private String readSidecarLrc(String audioFilePath) {
+    @PluginMethod
+    public void readSidecarLyrics(PluginCall call) {
+        String filePath = call.getString("filePath", "");
+        JSObject ret = new JSObject();
+        if (filePath == null || filePath.isEmpty()) {
+            ret.put("lyrics", "");
+            call.resolve(ret);
+            return;
+        }
         try {
-            int dot = audioFilePath.lastIndexOf('.');
-            if (dot <= 0) return null;
-            File lrcFile = new File(audioFilePath.substring(0, dot) + ".lrc");
-            if (!lrcFile.exists() || !lrcFile.canRead() || lrcFile.length() > 102400) {
-                return null;
-            }
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(
-                new InputStreamReader(new FileInputStream(lrcFile), StandardCharsets.UTF_8)
-            )) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line).append('\n');
+            int dot = filePath.lastIndexOf('.');
+            if (dot > 0) {
+                File lrcFile = new File(filePath.substring(0, dot) + ".lrc");
+                if (lrcFile.exists() && lrcFile.canRead() && lrcFile.length() <= 102400) {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(new FileInputStream(lrcFile), StandardCharsets.UTF_8)
+                    )) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line).append('\n');
+                        }
+                    }
+                    ret.put("lyrics", sb.toString().trim());
+                    call.resolve(ret);
+                    return;
                 }
             }
-            String out = sb.toString().trim();
-            return out.isEmpty() ? null : out;
         } catch (Exception ignored) {
-            return null;
         }
+        ret.put("lyrics", "");
+        call.resolve(ret);
     }
 }

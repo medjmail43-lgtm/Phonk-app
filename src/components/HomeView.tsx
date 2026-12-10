@@ -59,6 +59,8 @@ const TrackCard: React.FC<{
           src={track.coverUrl}
           alt={track.title}
           referrerPolicy="no-referrer"
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex items-end justify-end p-2 opacity-90 group-hover:opacity-100 transition-opacity">
@@ -133,7 +135,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       map.get(tr.album)!.count++;
       return map;
     }, new Map<string, { name: string; artist: string; cover: string; count: number }>())
-  ).map(([, v]) => v);
+  )
+    .map(([, v]) => v)
+    .slice(0, 16);
 
   const artists = Array.from(
     tracks.reduce((map, tr) => {
@@ -143,7 +147,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       map.get(tr.artist)!.count++;
       return map;
     }, new Map<string, { name: string; cover: string; count: number }>())
-  ).map(([, v]) => v);
+  )
+    .map(([, v]) => v)
+    .slice(0, 16);
 
   return (
     <div className="flex flex-col gap-7 pb-6">
@@ -355,7 +361,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {t.home.noHistory}
               </p>
             ) : (
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3.5 overflow-x-auto no-scrollbar void-h-scroll pb-1">
                 {recentlyPlayed.map((tr) => (
                   <TrackCard
                     key={tr.id}
@@ -385,7 +391,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   {t.library.tabs.most_played}
                 </button>
               </div>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3.5 overflow-x-auto no-scrollbar void-h-scroll pb-1">
                 {mostPlayed.map((tr) => (
                   <TrackCard
                     key={tr.id}
@@ -404,7 +410,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <h2 className="font-display text-lg font-semibold" style={{ color: activeTheme.text }}>
               {t.home.recentlyAdded}
             </h2>
-            <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1">
+            <div className="flex gap-3.5 overflow-x-auto no-scrollbar void-h-scroll pb-1">
               {recentlyAdded.map((tr) => (
                 <TrackCard
                   key={tr.id}
@@ -436,7 +442,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   {t.library.tabs.favorites}
                 </button>
               </div>
-              <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3.5 overflow-x-auto no-scrollbar void-h-scroll pb-1">
                 {favorites.map((tr) => (
                   <TrackCard
                     key={tr.id}
@@ -456,7 +462,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <h2 className="font-display text-lg font-semibold" style={{ color: activeTheme.text }}>
                 {t.home.albums}
               </h2>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3 overflow-x-auto no-scrollbar void-h-scroll pb-1">
                 {albums.map((alb) => (
                   <button
                     key={alb.name}
@@ -472,6 +478,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       src={alb.cover}
                       alt={alb.name}
                       referrerPolicy="no-referrer"
+                      loading="lazy"
+                      decoding="async"
                       className="w-full aspect-square rounded-xl object-cover mb-2"
                     />
                     <p className="text-sm font-semibold truncate" style={{ color: activeTheme.text }}>
@@ -489,7 +497,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <h2 className="font-display text-lg font-semibold" style={{ color: activeTheme.text }}>
                 {t.home.artists}
               </h2>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3 overflow-x-auto no-scrollbar void-h-scroll pb-1">
                 {artists.map((art) => (
                   <button
                     key={art.name}
@@ -506,6 +514,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         src={art.cover}
                         alt={art.name}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -592,6 +602,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           src={tr.coverUrl}
                           alt={tr.title}
                           referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
                           className="w-11 h-11 rounded-xl object-cover shrink-0"
                         />
                         <div className="min-w-0">

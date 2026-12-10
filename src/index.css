@@ -15,12 +15,45 @@
     color-scheme: dark;
   }
 
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100vw;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    overscroll-behavior: none;
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
   body {
     font-family: "Readex Pro", "Outfit", system-ui, -apple-system, sans-serif;
     background-color: var(--void-bg);
     color: var(--void-text);
-    overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .void-h-scroll {
+    touch-action: pan-x;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .track-row-perf {
+    content-visibility: auto;
+    contain-intrinsic-size: 68px;
   }
 
   .font-display {

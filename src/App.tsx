@@ -38,9 +38,24 @@ import {
 } from './types/void';
 import {
   checkNativeAudioPermission,
+  convertNativeFileSrc,
+  getNativeState,
   isNativeAndroid,
+  isNativeAudioAvailable,
+  nextNative,
+  pauseNative,
+  playNativeIndex,
+  prevNative,
   requestNativeAudioPermission,
   scanNativeAndroidMediaStore,
+  seekNative,
+  setNativeAudioSettings,
+  setNativeModes,
+  setNativeQueue,
+  setNativeVolumeBalance,
+  subscribeCoverUpdates,
+  subscribeNativePlaybackState,
+  toggleNativePlayPause,
 } from './utils/androidScanner';
 import {
   collectFilesFromDirectoryHandle,
@@ -50,6 +65,7 @@ import {
   importLocalAudioFiles,
   loadAppSettings,
   loadAudioSettings,
+  loadCachedNativeTracks,
   loadCustomPresets,
   loadDeletedPlaylists,
   loadFavorites,
@@ -62,6 +78,7 @@ import {
   loadTrackMetaOverrides,
   saveAppSettings,
   saveAudioSettings,
+  saveCachedNativeTracks,
   saveCustomPresets,
   saveDeletedPlaylists,
   saveFavorites,
@@ -99,6 +116,7 @@ export default function App() {
   const engineRef = useRef<VoidAudioEngine | null>(null);
   const filePickerRef = useRef<HTMLInputElement | null>(null);
   const folderPickerRef = useRef<HTMLInputElement | null>(null);
+  const lastRecordedNativeTrackRef = useRef<string | null>(null);
 
   // Navigation & Modals
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -108,8 +126,8 @@ export default function App() {
   const [fullPlayerOpen, setFullPlayerOpen] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
 
-  // Real Device Music Tracks (Zero Demo Tracks)
-  const [nativeTracks, setNativeTracks] = useState<Track[]>([]);
+  // Instant Cached Device Tracks (0ms startup, zero demo songs)
+  const [nativeTracks, setNativeTracks] = useState<Track[]>(() => loadCachedNativeTracks());
   const [indexedDbTracks, setIndexedDbTracks] = useState<Track[]>([]);
 
   // Persistent User Data
@@ -183,18 +201,50 @@ export default function App() {
     return activeIds.map((id) => map.get(id)).filter((x): x is Track => !!x);
   }, [tracks, queueIds]);
 
-  // Automatic Device Scan Function (Android MediaStore OR linked Web Folder + IndexedDB)
+  const useNativeService = useMemo(
+    () =>
+      isNativeAudioAvailable() &&
+      (!currentTrack || (currentTrack.source === 'android' && !!currentTrack.filePath)),
+    [currentTrack]
+  );
+
+  // Progressive background album cover updates from native Android MediaMetadataRetriever executor
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    return subscribeCoverUpdates((albumMap) => {
+      setNativeTracks((prev) => {
+        let changed = false;
+        const next = prev.map((tr) => {
+          const albId = tr.albumId;
+          if (albId && albumMap[albId] && tr.coverPath !== albumMap[albId]) {
+            changed = true;
+            return {
+              ...tr,
+              coverPath: albumMap[albId],
+              coverUrl: convertNativeFileSrc(albumMap[albId]),
+            };
+          }
+          return tr;
+        });
+        if (changed) {
+          saveCachedNativeTracks(next);
+          return next;
+        }
+        return prev;
+      });
+    });
+  }, []);
+
+  // Automatic Device Scan Function (Only runs on first launch if cache is empty, or manually via Rescan)
   const runAutomaticDeviceScan = useCallback(
     async (requestPermissionIfNeeded: boolean) => {
       setIsScanning(true);
       setScanStatusText(null);
 
       try {
-        // 1. Always load any previously cached browser/local tracks
         const cachedLocal = await loadLocalTracks();
         setIndexedDbTracks(cachedLocal);
 
-        // 2. If running as real Android APK (Capacitor), query MediaStore automatically
         if (isNativeAndroid()) {
           let granted = await checkNativeAudioPermission();
           if (!granted && requestPermissionIfNeeded) {
@@ -206,19 +256,21 @@ export default function App() {
               appSettings.excludedFolders
             );
             setNativeTracks(androidSongs);
+            saveCachedNativeTracks(androidSongs);
             setScanStatusText(`${androidSongs.length + cachedLocal.length} ${t.library.foundTracks}`);
-            window.setTimeout(() => setScanStatusText(null), 3500);
+            window.setTimeout(() => setScanStatusText(null), 3000);
           }
           return;
         }
 
-        // 3. On Web/PWA: if user linked a Music directory handle previously & permission is granted, rescan automatically
         const dirHandle = await loadLinkedDirectoryHandle();
         if (dirHandle) {
           const permApi = dirHandle as FileSystemDirectoryHandle & {
             queryPermission?: (opts: { mode: string }) => Promise<string>;
           };
-          const perm = permApi.queryPermission ? await permApi.queryPermission({ mode: 'read' }) : 'prompt';
+          const perm = permApi.queryPermission
+            ? await permApi.queryPermission({ mode: 'read' })
+            : 'prompt';
           if (perm === 'granted') {
             const collected = await collectFilesFromDirectoryHandle(
               dirHandle,
@@ -246,17 +298,30 @@ export default function App() {
     [appSettings.minTrackDurationSec, appSettings.excludedFolders, t.library.foundTracks]
   );
 
-  // Automatic scan on first launch
+  // Instant Startup: load cached tracks immediately; ONLY scan automatically if cache is empty
   useEffect(() => {
-    if (appSettings.autoScanOnStart) {
-      void runAutomaticDeviceScan(true);
-    } else {
-      void loadLocalTracks().then(setIndexedDbTracks);
+    void loadLocalTracks().then(setIndexedDbTracks);
+    if (isNativeAndroid()) {
+      const cached = loadCachedNativeTracks();
+      if (cached.length === 0 && appSettings.autoScanOnStart) {
+        void runAutomaticDeviceScan(true);
+      }
+      // Sync live state if background service is already playing from notification
+      void getNativeState().then((st) => {
+        if (st && st.trackId) {
+          setCurrentTrackId(st.trackId);
+          setIsPlaying(st.isPlaying);
+          setCurrentTime(st.currentTime);
+          if (st.duration > 0) setDuration(st.duration);
+        }
+      });
+    } else if (appSettings.autoScanOnStart) {
+      void runAutomaticDeviceScan(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Initialize VoidAudioEngine once
+  // Initialize Web Audio Engine (fallback when not on Android or for Web/IndexedDB tracks)
   useEffect(() => {
     const engine = new VoidAudioEngine();
     engine.applySettings(audioSettings);
@@ -270,15 +335,28 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync AudioSettings & AppSettings
+  // Sync AudioSettings & Volume to both Web Engine & Native Background Service
   useEffect(() => {
     engineRef.current?.applySettings(audioSettings);
+    if (isNativeAudioAvailable()) {
+      void setNativeAudioSettings(audioSettings);
+      void setNativeVolumeBalance(volume, audioSettings.balance);
+    }
     saveAudioSettings(audioSettings);
-  }, [audioSettings]);
+  }, [audioSettings, volume]);
 
   useEffect(() => {
     engineRef.current?.setVolume(volume);
-  }, [volume]);
+    if (isNativeAudioAvailable()) {
+      void setNativeVolumeBalance(volume, audioSettings.balance);
+    }
+  }, [volume, audioSettings.balance]);
+
+  useEffect(() => {
+    if (isNativeAudioAvailable()) {
+      void setNativeModes(isShuffle, repeatMode, appSettings.pauseOnDisconnect);
+    }
+  }, [isShuffle, repeatMode, appSettings.pauseOnDisconnect]);
 
   useEffect(() => {
     saveAppSettings(appSettings);
@@ -289,36 +367,6 @@ export default function App() {
       saveLastTrackId(currentTrack.id);
     }
   }, [currentTrack]);
-
-  // Sleep Timer Countdown
-  useEffect(() => {
-    if (sleepSecondsLeft === null) return;
-    const id = window.setInterval(() => {
-      setSleepSecondsLeft((prev) => {
-        if (prev === null) return null;
-        if (prev <= 1) {
-          engineRef.current?.pause();
-          setIsPlaying(false);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [sleepSecondsLeft]);
-
-  // Headphone / Audio Device Disconnect Handling
-  useEffect(() => {
-    if (!appSettings.pauseOnDisconnect || !navigator.mediaDevices) return;
-    const handleDeviceChange = () => {
-      if (isPlaying) {
-        engineRef.current?.pause();
-        setIsPlaying(false);
-      }
-    };
-    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
-    return () => navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
-  }, [appSettings.pauseOnDisconnect, isPlaying]);
 
   const recordPlay = useCallback((trackId: string) => {
     setPlayStats((prev) => {
@@ -332,21 +380,119 @@ export default function App() {
     });
   }, []);
 
+  // Subscribe to Native Background ForegroundService playback events
+  useEffect(() => {
+    if (!isNativeAudioAvailable()) return;
+
+    const unsubscribe = subscribeNativePlaybackState((st) => {
+      setIsPlaying(st.isPlaying);
+      setCurrentTime(st.currentTime);
+      if (st.duration > 0) setDuration(st.duration);
+      if (st.trackId) {
+        setCurrentTrackId((prev) => (prev !== st.trackId ? st.trackId : prev));
+        if (st.isPlaying && lastRecordedNativeTrackRef.current !== st.trackId) {
+          lastRecordedNativeTrackRef.current = st.trackId;
+          recordPlay(st.trackId);
+        }
+      }
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void getNativeState().then((st) => {
+          if (st && st.trackId) {
+            setCurrentTrackId(st.trackId);
+            setIsPlaying(st.isPlaying);
+            setCurrentTime(st.currentTime);
+            if (st.duration > 0) setDuration(st.duration);
+          }
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [recordPlay]);
+
+  // Sleep Timer Countdown
+  useEffect(() => {
+    if (sleepSecondsLeft === null) return;
+    const id = window.setInterval(() => {
+      setSleepSecondsLeft((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          engineRef.current?.pause();
+          if (isNativeAudioAvailable()) void pauseNative();
+          setIsPlaying(false);
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepSecondsLeft]);
+
+  // Headphone Disconnect Handling (Web fallback; native handled by BroadcastReceiver in VoidPlaybackService)
+  useEffect(() => {
+    if (isNativeAudioAvailable() || !appSettings.pauseOnDisconnect || !navigator.mediaDevices) return;
+    const handleDeviceChange = () => {
+      if (isPlaying) {
+        engineRef.current?.pause();
+        setIsPlaying(false);
+      }
+    };
+    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+  }, [appSettings.pauseOnDisconnect, isPlaying]);
+
   const playTrack = useCallback(
     async (track: Track) => {
       setCurrentTrackId(track.id);
       setCurrentTime(0);
       setDuration(track.duration);
+
+      if (isNativeAudioAvailable() && track.source === 'android' && track.filePath) {
+        engineRef.current?.pause();
+        const activeList = (queueTracks.length > 0 ? queueTracks : tracks).filter(
+          (tr) => tr.source === 'android' && !!tr.filePath
+        );
+        const listToSend = activeList.length > 0 ? activeList : [track];
+        let idx = listToSend.findIndex((tr) => tr.id === track.id);
+        if (idx < 0) {
+          listToSend.unshift(track);
+          idx = 0;
+        }
+        lastRecordedNativeTrackRef.current = track.id;
+        setIsPlaying(true);
+        await setNativeQueue(listToSend, idx, isShuffle, repeatMode);
+        await setNativeAudioSettings(audioSettings);
+        await setNativeVolumeBalance(volume, audioSettings.balance);
+        await playNativeIndex(idx);
+        recordPlay(track.id);
+        return;
+      }
+
+      if (isNativeAudioAvailable()) {
+        await pauseNative();
+      }
       const ok = await engineRef.current?.loadAndPlay(track, 0);
       setIsPlaying(!!ok);
       if (ok) {
         recordPlay(track.id);
       }
     },
-    [recordPlay]
+    [queueTracks, tracks, isShuffle, repeatMode, audioSettings, volume, recordPlay]
   );
 
   const handleNext = useCallback(() => {
+    if (useNativeService && currentTrack?.source === 'android') {
+      void nextNative();
+      return;
+    }
+
     const activeList = queueTracks.length > 0 ? queueTracks : tracks;
     if (activeList.length === 0 || !currentTrack) return;
 
@@ -360,9 +506,14 @@ export default function App() {
     const idx = activeList.findIndex((tr) => tr.id === currentTrack.id);
     const nextIdx = (idx + 1) % activeList.length;
     void playTrack(activeList[nextIdx]);
-  }, [queueTracks, tracks, isShuffle, currentTrack, playTrack]);
+  }, [useNativeService, queueTracks, tracks, isShuffle, currentTrack, playTrack]);
 
   const handlePrev = useCallback(() => {
+    if (useNativeService && currentTrack?.source === 'android') {
+      void prevNative();
+      return;
+    }
+
     const activeList = queueTracks.length > 0 ? queueTracks : tracks;
     if (activeList.length === 0 || !currentTrack) return;
     if (currentTime > 4) {
@@ -373,9 +524,9 @@ export default function App() {
     const idx = activeList.findIndex((tr) => tr.id === currentTrack.id);
     const prevIdx = (idx - 1 + activeList.length) % activeList.length;
     void playTrack(activeList[prevIdx]);
-  }, [queueTracks, tracks, currentTime, currentTrack, playTrack]);
+  }, [useNativeService, queueTracks, tracks, currentTime, currentTrack, playTrack]);
 
-  // Audio Engine Callbacks
+  // Web Audio Engine Callbacks
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -399,7 +550,6 @@ export default function App() {
         }
       },
       () => {
-        // Skip broken file gracefully if in a queue
         if (queueTracks.length > 1) {
           handleNext();
         } else {
@@ -410,14 +560,27 @@ export default function App() {
   }, [repeatMode, sleepEndOfTrack, currentTrack, queueTracks.length, playTrack, handleNext]);
 
   const handleTogglePlay = useCallback(async () => {
-    if (!engineRef.current || !currentTrack) return;
+    if (!currentTrack) return;
+
+    if (isNativeAudioAvailable() && currentTrack.source === 'android' && currentTrack.filePath) {
+      const st = await getNativeState();
+      if (!st || !st.trackId || st.currentIndex < 0) {
+        await playTrack(currentTrack);
+        return;
+      }
+      const playing = await toggleNativePlayPause();
+      setIsPlaying(playing);
+      return;
+    }
+
+    if (!engineRef.current) return;
     const playing = await engineRef.current.togglePlayPause(currentTrack);
     setIsPlaying(playing);
-  }, [currentTrack]);
+  }, [currentTrack, playTrack]);
 
-  // MediaSession API (Notification + Lockscreen + Bluetooth Controls)
+  // Web MediaSession API fallback when not using Android native service
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentTrack) return;
+    if (isNativeAudioAvailable() || !('mediaSession' in navigator) || !currentTrack) return;
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
@@ -444,7 +607,6 @@ export default function App() {
     }
   }, [currentTrack, isPlaying, handleTogglePlay, handlePrev, handleNext]);
 
-  // Manual File / Folder Import (and File System Access Directory Picker when available)
   const handleScanFiles = async (files: FileList | File[], folderHint?: string) => {
     setIsScanning(true);
     setScanStatusText(null);
@@ -493,7 +655,7 @@ export default function App() {
         );
         return;
       } catch {
-        // User cancelled or browser blocked directory picker inside iframe — fall back to standard folder input
+        // Fallback to directory picker input
       } finally {
         setIsScanning(false);
       }
@@ -513,10 +675,15 @@ export default function App() {
   const handleDeleteLocalTrack = async (id: string) => {
     await deleteLocalTrack(id);
     setIndexedDbTracks((prev) => prev.filter((tr) => tr.id !== id));
-    setNativeTracks((prev) => prev.filter((tr) => tr.id !== id));
+    setNativeTracks((prev) => {
+      const next = prev.filter((tr) => tr.id !== id);
+      saveCachedNativeTracks(next);
+      return next;
+    });
     if (currentTrackId === id) {
       setCurrentTrackId(null);
       engineRef.current?.pause();
+      if (isNativeAudioAvailable()) void pauseNative();
       setIsPlaying(false);
     }
   };
@@ -632,7 +799,6 @@ export default function App() {
     savePlaylists(next);
   };
 
-  // Backup Export / Import
   const handleExportBackup = () => {
     const json = exportFullBackupJson();
     const blob = new Blob([json], { type: 'application/json' });
@@ -679,7 +845,7 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen flex flex-col"
+      className="h-[100dvh] w-full max-w-[100vw] flex flex-col overflow-hidden"
       style={{
         backgroundColor: activeTheme.bg,
         color: activeTheme.text,
@@ -716,15 +882,15 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Top Bar Contract */}
+      {/* Top Bar Contract (Locked, zero horizontal shift) */}
       <header
-        className="sticky top-0 z-30 h-14 backdrop-blur-md border-b"
+        className="shrink-0 z-30 h-14 border-b"
         style={{
-          backgroundColor: hexToRgba(activeTheme.bg, 0.88),
+          backgroundColor: hexToRgba(activeTheme.bg, 0.96),
           borderColor: 'var(--void-border)',
         }}
       >
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <a
             href="#home"
             onClick={(e) => {
@@ -773,8 +939,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-36 lg:pb-24">
+      {/* Main Content (Strictly Vertical Scroll inside Locked App Viewport) */}
+      <main className="flex-1 w-full max-w-7xl mx-auto overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-5 pb-36 lg:pb-24">
         {activeTab === 'home' && (
           <HomeView
             tracks={tracks}
@@ -902,12 +1068,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Persistent Mini-Player (Only visible when tracks are present) */}
+      {/* Persistent Mini-Player (Locked above bottom nav) */}
       {currentTrack && (
         <div
-          className="fixed bottom-14 lg:bottom-0 left-0 right-0 z-30 border-t backdrop-blur-md"
+          className="fixed bottom-14 lg:bottom-0 left-0 right-0 z-30 border-t"
           style={{
-            backgroundColor: hexToRgba(activeTheme.surface, 0.94),
+            backgroundColor: hexToRgba(activeTheme.surface, 0.97),
             borderColor: 'var(--void-border)',
           }}
         >
@@ -921,6 +1087,7 @@ export default function App() {
                 src={currentTrack.coverUrl}
                 alt={currentTrack.title}
                 referrerPolicy="no-referrer"
+                decoding="async"
                 className={`w-11 h-11 rounded-xl object-cover shrink-0 ${
                   isPlaying && appSettings.playerLayout === 'vinyl'
                     ? 'rounded-full animate-vinyl-spin'
@@ -989,9 +1156,9 @@ export default function App() {
       {/* 5-Tab Bottom Navigation Bar on Mobile */}
       <nav
         aria-label="Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 border-t backdrop-blur-md"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 border-t"
         style={{
-          backgroundColor: hexToRgba(activeTheme.bg, 0.96),
+          backgroundColor: hexToRgba(activeTheme.bg, 0.98),
           borderColor: 'var(--void-border)',
         }}
       >
@@ -1044,7 +1211,11 @@ export default function App() {
           onPrev={handlePrev}
           onNext={handleNext}
           onSeek={(sec) => {
-            engineRef.current?.seek(sec);
+            if (isNativeAudioAvailable() && currentTrack.source === 'android') {
+              void seekNative(sec);
+            } else {
+              engineRef.current?.seek(sec);
+            }
             setCurrentTime(sec);
           }}
           onVolumeChange={setVolume}
